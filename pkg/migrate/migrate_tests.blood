@@ -1,0 +1,42 @@
+namespace migrate
+
+test "chromium bookmarks JSON yields urls" {
+    let json = "{\"roots\":{\"bookmark_bar\":{\"children\":[{\"type\":\"url\",\"name\":\"Ex\",\"url\":\"https://example.com\"}]},\"other\":{\"children\":[]},\"synced\":{\"children\":[]}}}"
+    let rows = chromium_bookmarks(json)
+    assert rows.len() == 1
+    assert rows[0].url == "https://example.com"
+}
+
+test "chrome timestamps convert from 1601 microseconds" {
+    // 2020-01-01 00:00:00 UTC is 1577836800 seconds.
+    let chrome = (1_577_836_800_000_000 + 11_644_473_600_000_000)
+    assert chrome_time_to_unix_ms(chrome) == 1_577_836_800_000
+}
+
+test "firefox timestamps are microseconds since epoch" {
+    assert firefox_time_to_unix_ms(1_577_836_800_000_000) == 1_577_836_800_000
+}
+
+test "space export JSON round-trips" {
+    let state = session.fresh(1)
+    let lib = library.empty()
+    library.add_bookmark(mut lib, "Ex", "https://example.com", "", 1)
+    let bundle = export_bundle(state, lib)
+    let .Some(back) = decode_bundle(encode_bundle(bundle)) else { assert false }
+    assert back.profiles.len() == 1
+}
+
+test "netscape space export contains the space name" {
+    let bundle = Bundle { profiles: [ProfileDump { name: "Personal", spaces: [SpaceDump { name: "Work", pins: [Pin { title: "Ex", url: "https://example.com" }] }] }] }
+    let html = export_html(bundle)
+    assert html.contains("Work")
+    assert html.contains("https://example.com")
+}
+
+test "firefox bookmark rows drop non-web URLs" {
+    let rows = firefox_bookmarks([
+        HistoryRow { url: "https://example.com", title: "Ex", visit_ms: 1 },
+        HistoryRow { url: "about:blank", title: "Blank", visit_ms: 1 },
+    ])
+    assert rows.len() == 1
+}

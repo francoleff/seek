@@ -1,0 +1,150 @@
+/// Settings, search engine choice, and keyboard shortcuts.
+namespace prefs
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Layout { Sidebar, Top }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Appearance { System, Light, Dark }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Engine {
+    Google
+    Duckduckgo
+    Bing
+    Ecosia
+    Startpage
+    Kagi
+    Brave
+    Qwant
+    Custom
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Combo {
+    pub key: str
+    pub command: bool = true
+    pub shift: bool = false
+    pub option: bool = false
+    pub control: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Binding {
+    pub command: str
+    pub combo: Combo
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Settings {
+    pub layout: Layout = .Sidebar
+    pub sidebar_folded: bool = false
+    pub appearance: Appearance = .System
+    pub engine: Engine = .Duckduckgo
+    pub custom_engine: str = ""
+    pub shield: bool = true
+    pub spaces: bool = true
+    pub profiles: bool = true
+    pub peek: bool = true
+    pub peek_shift: bool = true
+    pub archive_hours: u64 = 12
+    pub archive_on: bool = true
+    pub site_css: bool = true
+    pub hide_elements: bool = true
+    pub developer_local: bool = true
+    pub suggestions: bool = false
+    pub downloads_dir: str = ""
+    pub shortcuts: Vec<Binding> = []
+}
+
+pub fn defaults() -> Settings {
+    Settings { shortcuts: default_shortcuts() }
+}
+
+pub fn default_shortcuts() -> Vec<Binding> {
+    [
+        bind("new_window", combo("n")),
+        bind("new_tab", combo("t")),
+        bind("close_tab", combo("w")),
+        bind("reopen_tab", combo_shift("t")),
+        bind("address", combo("l")),
+        bind("switch_tab", combo("k")),
+        bind("back", combo("[")),
+        bind("forward", combo("]")),
+        bind("prev_tab", combo_shift("[")),
+        bind("next_tab", combo_shift("]")),
+        bind("reload", combo("r")),
+        bind("find", combo("f")),
+        bind("bookmark", combo_shift("b")),
+        bind("history", combo("y")),
+        bind("downloads", combo_shift("j")),
+        bind("settings", combo(",")),
+        bind("toggle_layout", combo_shift("s")),
+        bind("fold_sidebar", combo("s")),
+        bind("split", Combo { key: "n", command: true, option: true }),
+        bind("private_tab", combo_shift("n")),
+        bind("hide_element", combo_shift("h")),
+        bind("developer", Combo { key: "i", command: true, shift: true, option: true }),
+        bind("copy_address", combo_shift("c")),
+        bind("paste_go", combo_shift("v")),
+        bind("duplicate", combo("d")),
+        bind("passwords", Combo { key: "l", command: true, option: true }),
+    ]
+}
+
+priv fn combo(key: str) -> Combo { Combo { key: key.clone() } }
+priv fn combo_shift(key: str) -> Combo { Combo { key: key.clone(), shift: true } }
+priv fn bind(command: str, move combo: Combo) -> Binding { Binding { command: command.clone(), combo } }
+
+pub fn combo_eq(a: Combo, b: Combo) -> bool {
+    a.key == b.key && a.command == b.command && a.shift == b.shift && a.option == b.option && a.control == b.control
+}
+
+pub fn lookup(settings: Settings, combo: Combo) -> Option<str> {
+    for b in settings.shortcuts {
+        if combo_eq(b.combo, combo) { return .Some(b.command.clone()) }
+    }
+    for b in default_shortcuts() {
+        if combo_eq(b.combo, combo) { return .Some(b.command.clone()) }
+    }
+    .None
+}
+
+pub fn display(combo: Combo) -> str {
+    let out = ""
+    if combo.control { out.push("⌃") }
+    if combo.option { out.push("⌥") }
+    if combo.shift { out.push("⇧") }
+    if combo.command { out.push("⌘") }
+    out.push(combo.key.clone())
+    out
+}
+
+pub fn encode(settings: Settings) -> str {
+    std.json.encode(settings)
+}
+
+pub fn decode(text: str) -> Settings {
+    match (try std.json.decode<Settings>(text)) {
+        .Ok(s) => with_defaults(s)
+        .Err(_) => defaults()
+    }
+}
+
+priv fn with_defaults(move s: Settings) -> Settings {
+    if s.shortcuts.is_empty() { Settings { shortcuts: default_shortcuts(), ..s } } else { s }
+}
+
+pub fn engine_name(engine: Engine) -> str {
+    match engine {
+        .Google => "google"
+        .Duckduckgo => "duckduckgo"
+        .Bing => "bing"
+        .Ecosia => "ecosia"
+        .Startpage => "startpage"
+        .Kagi => "kagi"
+        .Brave => "brave"
+        .Qwant => "qwant"
+        .Custom => "custom"
+    }
+}

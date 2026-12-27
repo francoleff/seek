@@ -1,0 +1,26 @@
+namespace shield
+
+test "builtin JSON blocks a known tracker as third-party" {
+    let json = builtin_json()
+    assert json.contains("doubleclick")
+    assert json.contains("third-party")
+    assert json.contains("css-display-none")
+}
+
+test "paused sites match subdomains" {
+    assert paused_matches(["example.com"], "news.example.com")
+    assert !paused_matches(["example.com"], "example.org")
+}
+
+test "easylist domain lines become custom rules" {
+    let rules = parse_filters("||ads.example^\n@@||safe.example^\n! comment")
+    assert rules.len() == 2
+    assert rules[0].block
+    assert !rules[1].block
+}
+
+test "custom JSON encodes a host-scoped block" {
+    let json = custom_json([CustomRule { pattern: ".*ad.*", host: "example.com", block: true }])
+    assert json.contains("if-domain")
+    assert json.contains("example.com")
+}

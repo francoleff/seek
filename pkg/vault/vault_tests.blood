@@ -1,0 +1,24 @@
+namespace vault
+
+test "saving a login replaces the same host and user" {
+    let s = empty()
+    save(mut s, "www.example.com", "ada", "one", 1, false)
+    save(mut s, "example.com", "ada", "two", 2, false)
+    assert s.logins.len() == 1
+    assert password_for(s, "example.com", "ada") == "two"
+}
+
+test "https passwords are not offered on http pages" {
+    let s = empty()
+    save(mut s, "example.com", "ada", "secret", 1, false)
+    assert offers(s, "https://example.com/login").len() == 1
+    assert offers(s, "http://example.com/login").len() == 0
+}
+
+test "list never needs the password field" {
+    let s = empty()
+    save(mut s, "example.com", "ada", "secret", 1, false)
+    let rows = list(s)
+    assert rows.len() == 1
+    assert rows[0].user == "ada"
+}

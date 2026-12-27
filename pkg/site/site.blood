@@ -1,0 +1,119 @@
+/// Per-site rules: custom CSS, hidden elements, shield pause, developer mode.
+namespace site
+
+@derive(Eq, Show, std.Json)
+pub struct Hidden {
+    pub selector: str
+    pub label: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Store {
+    pub css: Map<str, str> = Map.new()
+    pub hidden: Map<str, Vec<Hidden>> = Map.new()
+    pub paused_shield: Vec<str> = []
+    pub developer: Map<str, bool> = Map.new()
+    pub developer_local: bool = true
+}
+
+pub fn empty() -> Store { Store {} }
+
+pub fn set_css(mut store: Store, host: str, css: str) {
+    let key = core.strip_www(host)
+    if css.trim().is_empty() {
+        let _ = store.css.remove(key)
+    } else {
+        store.css.insert(key, css.clone())
+    }
+}
+
+pub fn css_for(store: Store, url: str) -> str {
+    let host = core.site_host(url)
+    match store.css.lookup(host) {
+        .Some(css) => css
+        .None => ""
+    }
+}
+
+pub fn hide(mut store: Store, host: str, selector: str, label: str) {
+    let key = core.strip_www(host)
+    let list = store.hidden.lookup(key.clone()) ?? []
+    let next = list.clone()
+    next.push(Hidden { selector: selector.clone(), label: label.clone() })
+    store.hidden.insert(key, next)
+}
+
+pub fn unhide_all(mut store: Store, host: str) {
+    let _ = store.hidden.remove(core.strip_www(host))
+}
+
+pub fn hidden_css(store: Store, url: str) -> str {
+    let host = core.site_host(url)
+    match store.hidden.lookup(host) {
+        .Some(items) => {
+            if items.is_empty() { return "" }
+            let sel = ""
+            let first = true
+            for item in items {
+                if !first { sel.push(", ") }
+                first = false
+                sel.push(item.selector.clone())
+            }
+            let out = sel
+            out.push(" { display: none !important; }")
+            out
+        }
+        .None => ""
+    }
+}
+
+pub fn pause_shield(mut store: Store, host: str, paused: bool) {
+    let key = core.strip_www(host)
+    if paused {
+        if !store.paused_shield.contains(key.clone()) { store.paused_shield.push(key) }
+    } else {
+        let next: Vec<str> = []
+        for s in store.paused_shield {
+            if s != key { next.push(s.clone()) }
+        }
+        store.paused_shield = next
+    }
+}
+
+pub fn shield_paused(store: Store, url: str) -> bool {
+    shield.paused_matches(store.paused_shield.clone(), core.site_host(url))
+}
+
+pub fn developer_on(store: Store, url: str) -> bool {
+    let host = core.site_host(url)
+    match store.developer.lookup(host.clone()) {
+        .Some(v) => v
+        .None => store.developer_local && core.is_local_host(host)
+    }
+}
+
+pub fn set_developer(mut store: Store, host: str, on: bool) {
+    store.developer.insert(core.strip_www(host), on)
+}
+
+pub fn inject_css(store: Store, url: str, css_enabled: bool, hide_enabled: bool) -> str {
+    let out = ""
+    if hide_enabled { out.push(hidden_css(store, url)) }
+    if css_enabled {
+        let css = css_for(store, url)
+        if !css.is_empty() {
+            if !out.is_empty() { out.push("\n") }
+            out.push(css)
+        }
+    }
+    out
+}
+
+pub fn encode(store: Store) -> str { std.json.encode(store) }
+
+pub fn decode(text: str) -> Store {
+    match (try std.json.decode<Store>(text)) {
+        .Ok(s) => s
+        .Err(_) => empty()
+    }
+}

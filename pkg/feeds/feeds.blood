@@ -1,0 +1,206 @@
+/// RSS and Atom parsing, feed discovery, and live folder items.
+namespace feeds
+
+@derive(Eq, Show, std.Json)
+pub struct Item {
+    pub id: str = ""
+    pub title: str
+    pub url: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Feed {
+    pub title: str
+    pub url: str
+    pub items: Vec<Item> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Folder {
+    pub id: u64
+    pub space: u64
+    pub name: str
+    pub feed: str
+    pub items: Vec<Item> = []
+    pub failed: bool = false
+}
+
+pub const MOST: u64 = 12
+
+pub fn parse(xml_text: str, feed_url: str) -> Option<Feed> {
+    let bytes: [u8] = xml_text
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    let is_feed = false
+    let title = ""
+    let items: Vec<Item> = []
+    let path: Vec<str> = []
+    let cur_title = ""
+    let cur_link = ""
+    let cur_id = ""
+    let in_item = false
+    loop {
+        match (try scanner.next()) {
+            .Ok(step) => {
+                match step {
+                    .Token { token } => {
+                        let buf = scanner.buffer()
+                        match token.kind {
+                            .StartTag | .EmptyTag => {
+                                let name = local_name(token, buf)
+                                path.push(name.clone())
+                                if path.len() == 1 && (name == "rss" || name == "feed" || name == "rdf") { is_feed = true }
+                                if name == "item" || name == "entry" {
+                                    in_item = true
+                                    cur_title = ""
+                                    cur_link = ""
+                                    cur_id = ""
+                                }
+                                if name == "link" {
+                                    match token.attr(buf, "href") {
+                                        .Some(attr) => {
+                                            let href = attr.value(buf)
+                                            let rel = match token.attr(buf, "rel") {
+                                                .Some(r) => r.value(buf)
+                                                .None => ""
+                                            }
+                                            if rel.is_empty() || rel == "alternate" {
+                                                if in_item { cur_link = href } 
+                                            }
+                                        }
+                                        .None => {}
+                                    }
+                                }
+                            }
+                            .Text | .Cdata => {
+                                let text = token_text(token, buf)
+                                if !path.is_empty() {
+                                    let tag = path[path.len() - 1].clone()
+                                    if tag == "title" {
+                                        if in_item { cur_title = text } else if title.is_empty() { title = text }
+                                    } else if tag == "link" && in_item && cur_link.is_empty() {
+                                        cur_link = text
+                                    } else if (tag == "guid" || tag == "id") && in_item {
+                                        cur_id = text
+                                    }
+                                }
+                            }
+                            .EndTag => {
+                                let name = local_name(token, buf)
+                                if (name == "item" || name == "entry") && in_item {
+                                    if !cur_link.is_empty() && items.len() < MOST {
+                                        let abs = resolve_url(feed_url, cur_link.clone())
+                                        if core.is_web(abs) {
+                                            items.push(Item { id: cur_id.clone(), title: clean(cur_title.clone()), url: abs })
+                                        }
+                                    }
+                                    in_item = false
+                                }
+                                if !path.is_empty() { let _ = path.pop() ?? "" }
+                            }
+                            _ => {}
+                        }
+                    }
+                    .NeedMore | .Eof => break
+                }
+            }
+            .Err(_) => break
+        }
+    }
+    if !is_feed { return .None }
+    let feed_title = if title.is_empty() { core.host_of(feed_url) } else { clean(title) }
+    .Some(Feed { title: feed_title, url: feed_url.clone(), items })
+}
+
+priv fn local_name(token: xml.Token, buf: [u8]) -> str {
+    match (try std.text.from_utf8_slice(token.local(buf))) {
+        .Ok(s) => std.text.ascii_lower_str(s)
+        .Err(_) => ""
+    }
+}
+
+priv fn token_text(token: xml.Token, buf: [u8]) -> str {
+    match (try std.text.from_utf8_slice(token.content(buf))) {
+        .Ok(s) => core.decode_entities(s.trim())
+        .Err(_) => ""
+    }
+}
+
+priv fn clean(text: str) -> str {
+    core.collapse_ws(core.decode_entities(text))
+}
+
+pub fn resolve_url(base: str, href: str) -> str {
+    if href.contains("://") { return href.clone() }
+    match (try std.url.resolve(base, href)) {
+        .Ok(u) => u.text
+        .Err(_) => href.clone()
+    }
+}
+
+/// Find an RSS or Atom `<link rel="alternate">` in an HTML page.
+pub fn discover(html: str, page: str) -> Option<str> {
+    let lower = std.text.ascii_lower_str(html)
+    let i: u64 = 0
+    while i < lower.len() {
+        match (try lower.find_from("<link", i)) {
+            .Ok(at) => {
+                match (try lower.find_from(">", at)) {
+                    .Ok(end) => {
+                        let tag = html[at..end].clone()
+                        let tag_l = lower[at..end].clone()
+                        if tag_l.contains("alternate") && (tag_l.contains("application/rss+xml") || tag_l.contains("application/atom+xml")) {
+                            match href_of(tag) {
+                                .Some(href) => {
+                                    let abs = resolve_url(page, href)
+                                    if core.is_web(abs) { return .Some(abs) }
+                                }
+                                .None => {}
+                            }
+                        }
+                        i = end + 1
+                    }
+                    .Err(_) => break
+                }
+            }
+            .Err(_) => break
+        }
+    }
+    .None
+}
+
+priv fn href_of(tag: str) -> Option<str> {
+    let lower = std.text.ascii_lower_str(tag)
+    match (try lower.find("href=")) {
+        .Ok(at) => {
+            let start = at + 5
+            if start >= tag.len() { return .None }
+            let q = tag.byte(start)
+            let from = if q == '"' || q == '\'' { start + 1 } else { start }
+            let i = from
+            while i < tag.len() {
+                let b = tag.byte(i)
+                if (q == '"' || q == '\'') && b == q { return .Some(tag[from..i].clone()) }
+                if q != '"' && q != '\'' && (b == ' ' || b == '/') { return .Some(tag[from..i].clone()) }
+                i += 1
+            }
+            .Some(tag[from..tag.len()].clone())
+        }
+        .Err(_) => .None
+    }
+}
+
+pub fn keeping_ids(fresh: Vec<Item>, old: Vec<Item>) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for item in fresh {
+        let id = item.id.clone()
+        if id.is_empty() {
+            for prev in old {
+                if prev.url == item.url { id = prev.id.clone() }
+            }
+        }
+        out.push(Item { id, title: item.title.clone(), url: item.url.clone() })
+    }
+    out
+}

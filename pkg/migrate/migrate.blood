@@ -1,0 +1,276 @@
+/// Importers for Arc, Chromium and Firefox, plus space export.
+namespace migrate
+
+@derive(Eq, Show, std.Json)
+pub struct Pin {
+    pub title: str
+    pub url: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Folder {
+    pub title: str
+    pub pins: Vec<Pin> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SpaceDump {
+    pub name: str
+    pub colour: u64 = 0
+    pub pins: Vec<Pin> = []
+    pub folders: Vec<Folder> = []
+    pub tabs: Vec<Pin> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProfileDump {
+    pub name: str
+    pub spaces: Vec<SpaceDump> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Bundle {
+    pub format: str = "seek-spaces"
+    pub version: u64 = 1
+    pub profiles: Vec<ProfileDump> = []
+}
+
+@derive(Eq, Show)
+pub struct HistoryRow {
+    pub url: str
+    pub title: str
+    pub visit_ms: u64
+}
+
+/// Chrome/Chromium Bookmarks JSON: `{ roots: { bookmark_bar: { children: [...] } } }`
+pub fn chromium_bookmarks(json: str) -> Vec<library.Bookmark> {
+    let out: Vec<library.Bookmark> = []
+    match (try std.json.decode<ChromiumFile>(json)) {
+        .Ok(file) => {
+            walk_chrome(file.roots.bookmark_bar, mut out)
+            walk_chrome(file.roots.other, mut out)
+            walk_chrome(file.roots.synced, mut out)
+        }
+        .Err(_) => {}
+    }
+    out
+}
+
+@derive(std.Json)
+priv struct ChromiumFile {
+    roots: ChromiumRoots = ChromiumRoots {}
+}
+
+@derive(std.Json)
+priv struct ChromiumRoots {
+    bookmark_bar: ChromiumNode = ChromiumNode {}
+    other: ChromiumNode = ChromiumNode {}
+    synced: ChromiumNode = ChromiumNode {}
+}
+
+@derive(std.Json)
+priv struct ChromiumNode {
+    name: str = ""
+    url: str = ""
+    type: str = ""
+    children: Vec<ChromiumNode> = []
+}
+
+priv fn walk_chrome(node: ChromiumNode, mut out: Vec<library.Bookmark>) {
+    if node.type == "url" && core.is_web(node.url) {
+        out.push(library.Bookmark { id: 0, title: node.name.clone(), url: node.url.clone() })
+    }
+    for child in node.children { walk_chrome(child, mut out) }
+}
+
+/// Arc StorableSidebar.json is a flat id/object list. We take pinned http(s) items.
+pub fn arc_sidebar(json: str) -> Vec<SpaceDump> {
+    let spaces: Vec<SpaceDump> = []
+    match (try std.json.decode<ArcFile>(json)) {
+        .Ok(file) => {
+            let items = index_items(file.items)
+            let i: u64 = 0
+            while i + 1 < file.spaces.len() {
+                match file.spaces.get_cloned(i + 1) {
+                    .Some(obj) => {
+                        let dump = SpaceDump { name: if obj.title.is_empty() { "Space" } else { obj.title.clone() } }
+                        for container in obj.containers {
+                            if container.kind == "pinned" || container.id.contains("pinned") {
+                                collect_arc(container.id, items, mut dump)
+                            }
+                        }
+                        // Fallback: objects that name this space as parent.
+                        if dump.pins.is_empty() && dump.folders.is_empty() {
+                            collect_arc_parent(obj.id, items, mut dump)
+                        }
+                        spaces.push(dump)
+                    }
+                    .None => {}
+                }
+                i += 2
+            }
+        }
+        .Err(_) => {}
+    }
+    spaces
+}
+
+@derive(std.Json)
+priv struct ArcFile {
+    spaces: Vec<ArcSpaceSlot> = []
+    items: Vec<ArcItemSlot> = []
+}
+
+@derive(std.Json)
+priv struct ArcSpaceSlot {
+    // Arc stores [id, object, id, object, ...]. Decode loosely as objects with optional fields.
+    id: str = ""
+    title: str = ""
+    containers: Vec<ArcContainer> = []
+}
+
+@derive(std.Json)
+priv struct ArcContainer {
+    id: str = ""
+    kind: str = ""
+}
+
+@derive(std.Json)
+priv struct ArcItemSlot {
+    id: str = ""
+    title: str = ""
+    parentID: str = ""
+    childrenIds: Vec<str> = []
+    data: ArcItemData = ArcItemData {}
+}
+
+@derive(std.Json)
+priv struct ArcItemData {
+    tab: ArcTab = ArcTab {}
+}
+
+@derive(std.Json)
+priv struct ArcTab {
+    savedURL: str = ""
+    savedTitle: str = ""
+}
+
+priv fn index_items(slots: Vec<ArcItemSlot>) -> Map<str, ArcItemSlot> {
+    let m: Map<str, ArcItemSlot> = Map.new()
+    for s in slots {
+        if !s.id.is_empty() { m.insert(s.id.clone(), s.clone()) }
+    }
+    m
+}
+
+priv fn collect_arc(id: str, items: Map<str, ArcItemSlot>, mut dump: SpaceDump) {
+    match items.lookup(id) {
+        .Some(item) => {
+            if !item.data.tab.savedURL.is_empty() && core.is_web(item.data.tab.savedURL) {
+                let title = if item.data.tab.savedTitle.is_empty() { item.title.clone() } else { item.data.tab.savedTitle.clone() }
+                dump.pins.push(Pin { title, url: item.data.tab.savedURL.clone() })
+            }
+            for child in item.childrenIds { collect_arc(child, items, mut dump) }
+        }
+        .None => {}
+    }
+}
+
+priv fn collect_arc_parent(space_id: str, items: Map<str, ArcItemSlot>, mut dump: SpaceDump) {
+    for id in items.keys_view() {
+        match items.lookup(id.clone()) {
+            .Some(item) => {
+                if item.parentID == space_id && core.is_web(item.data.tab.savedURL) {
+                    dump.pins.push(Pin { title: item.title.clone(), url: item.data.tab.savedURL.clone() })
+                }
+            }
+            .None => {}
+        }
+    }
+}
+
+/// Firefox/Zen places rows already read from SQLite by the app.
+pub fn firefox_bookmarks(rows: Vec<HistoryRow>) -> Vec<library.Bookmark> {
+    let out: Vec<library.Bookmark> = []
+    for r in rows {
+        if core.is_web(r.url) {
+            out.push(library.Bookmark { id: 0, title: r.title.clone(), url: r.url.clone() })
+        }
+    }
+    out
+}
+
+pub fn firefox_history(rows: Vec<HistoryRow>) -> Vec<library.HistoryEntry> {
+    let out: Vec<library.HistoryEntry> = []
+    for r in rows {
+        if core.is_web(r.url) {
+            out.push(library.HistoryEntry { url: r.url.clone(), title: r.title.clone(), visit_ms: r.visit_ms })
+        }
+    }
+    out
+}
+
+/// Chromium last_visit_time is microseconds since 1601-01-01.
+pub fn chrome_time_to_unix_ms(stamp: u64) -> u64 {
+    if stamp == 0 { return 0 }
+    let unix_us = if stamp > 11_644_473_600_000_000 { stamp - 11_644_473_600_000_000 } else { 0 }
+    unix_us / 1000
+}
+
+/// Firefox visit_date is microseconds since Unix epoch.
+pub fn firefox_time_to_unix_ms(stamp: u64) -> u64 { stamp / 1000 }
+
+pub fn apply_bookmarks(rows: Vec<library.Bookmark>, mut store: library.Store, now_ms: u64) -> u64 {
+    let n: u64 = 0
+    for b in rows {
+        if library.add_bookmark(mut store, b.title, b.url, b.folder, now_ms) != 0 { n += 1 }
+    }
+    n
+}
+
+pub fn export_bundle(state: session.State, bookmarks: library.Store) -> Bundle {
+    let profiles: Vec<ProfileDump> = []
+    for p in state.profiles {
+        let spaces: Vec<SpaceDump> = []
+        for s in state.spaces {
+            if s.profile != p.id { continue }
+            let dump = SpaceDump { name: s.name.clone(), colour: s.colour }
+            for b in bookmarks.bookmarks {
+                dump.pins.push(Pin { title: b.title.clone(), url: b.url.clone() })
+            }
+            spaces.push(dump)
+        }
+        profiles.push(ProfileDump { name: p.name.clone(), spaces })
+    }
+    Bundle { profiles }
+}
+
+pub fn encode_bundle(bundle: Bundle) -> str { std.json.encode(bundle) }
+
+pub fn decode_bundle(text: str) -> Option<Bundle> {
+    match (try std.json.decode<Bundle>(text)) {
+        .Ok(b) => if b.format == "seek-spaces" || b.format == "search-spaces" { .Some(b) } else { .None }
+        .Err(_) => .None
+    }
+}
+
+pub fn export_html(bundle: Bundle) -> str {
+    let out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Spaces</TITLE>\n<H1>Spaces</H1>\n<DL><p>\n"
+    for p in bundle.profiles {
+        for s in p.spaces {
+            out.push("<DT><H3>")
+            out.push(s.name.clone())
+            out.push("</H3>\n<DL><p>\n")
+            for pin in s.pins {
+                out.push("<DT><A HREF=\"")
+                out.push(pin.url.clone())
+                out.push("\">")
+                out.push(pin.title.clone())
+                out.push("</A>\n")
+            }
+            out.push("</DL><p>\n")
+        }
+    }
+    out.push("</DL><p>\n")
+    out
+}

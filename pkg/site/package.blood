@@ -1,0 +1,5 @@
+Package {
+    name: "site"
+    caps: []
+    deps: [Dep { name: "core" }, Dep { name: "shield" }]
+}

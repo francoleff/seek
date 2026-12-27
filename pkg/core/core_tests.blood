@@ -1,0 +1,33 @@
+namespace core
+
+test "site host drops www and lowercases" {
+    assert site_host("https://WWW.Example.COM/path") == "example.com"
+    assert site_host("about:blank") == ""
+}
+
+test "host matching covers subdomains of dotted sites only" {
+    assert host_matches("example.com", "example.com")
+    assert host_matches("example.com", "news.example.com")
+    assert !host_matches("example.com", "notexample.com")
+    assert host_matches("localhost", "localhost")
+    assert !host_matches("localhost", "notlocalhost")
+}
+
+test "local hosts include loopback, lan names and private ranges" {
+    assert is_local_host("localhost")
+    assert is_local_host("printer.local")
+    assert is_local_host("192.168.1.9")
+    assert is_local_host("10.0.0.2")
+    assert is_local_host("172.16.0.1")
+    assert !is_local_host("example.com")
+    assert !is_local_host("10.io")
+}
+
+test "query encoding uses percent escapes" {
+    assert encode_query("a b") == "a%20b"
+}
+
+test "entity decoding reads named and decimal forms" {
+    assert decode_entities("A &amp; B") == "A & B"
+    assert decode_entities("&#65;") == "A"
+}

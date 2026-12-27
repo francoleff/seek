@@ -1,0 +1,21 @@
+#!/bin/sh
+# Build Seek.app for Apple Silicon macOS.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+cd "$ROOT"
+export PATH="$HOME/.blood/bin:$PATH"
+if ! command -v blood >/dev/null 2>&1; then
+    echo "Blood is not on PATH. Install it with:" >&2
+    echo "  curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh" >&2
+    echo "  export PATH=\"\$HOME/.blood/bin:\$PATH\"" >&2
+    exit 1
+fi
+blood pkg lock
+blood check
+blood test
+mkdir -p "$ROOT/build/Seek.app/Contents/MacOS" "$ROOT/build/Seek.app/Contents/Resources"
+blood build app.main -o "$ROOT/build/Seek.app/Contents/MacOS/Seek"
+cp "$ROOT/native/Info.plist" "$ROOT/build/Seek.app/Contents/Info.plist"
+chmod +x "$ROOT/build/Seek.app/Contents/MacOS/Seek"
+echo "Built $ROOT/build/Seek.app"
+echo "Launch with: open \"$ROOT/build/Seek.app\""

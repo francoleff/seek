@@ -1,0 +1,89 @@
+/// Password records. Secrets live in the macOS keychain; this package keeps
+/// the metadata and the in-memory view used by tests and the UI list.
+namespace vault
+
+@derive(Eq, Show, std.Json)
+pub struct Login {
+    pub host: str
+    pub user: str
+    pub password: str = ""
+    pub used_ms: u64 = 0
+    pub clear: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Kept {
+    pub host: str
+    pub user: str
+    pub used_ms: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Store {
+    pub logins: Vec<Login> = []
+}
+
+pub fn empty() -> Store { Store {} }
+
+pub fn save(mut store: Store, host: str, user: str, password: str, now_ms: u64, clear: bool) {
+    let h = core.strip_www(host)
+    for login in mut store.logins {
+        if login.host == h && login.user == user {
+            login.password = password.clone()
+            login.used_ms = now_ms
+            login.clear = clear
+            return
+        }
+    }
+    store.logins.push(Login { host: h, user: user.clone(), password: password.clone(), used_ms: now_ms, clear })
+}
+
+pub fn remove(mut store: Store, host: str, user: str) {
+    let h = core.strip_www(host)
+    let kept: Vec<Login> = []
+    for login in store.logins {
+        if !(login.host == h && login.user == user) { kept.push(login.clone()) }
+    }
+    store.logins = kept
+}
+
+pub fn list(store: Store) -> Vec<Kept> {
+    let out: Vec<Kept> = []
+    for login in store.logins {
+        out.push(Kept { host: login.host.clone(), user: login.user.clone(), used_ms: login.used_ms })
+    }
+    out
+}
+
+pub fn offers(store: Store, url: str) -> Vec<Kept> {
+    let host = core.site_host(url)
+    let https = url.starts_with("https:")
+    let out: Vec<Kept> = []
+    for login in store.logins {
+        if core.host_matches(login.host, host) {
+            if https || login.clear {
+                out.push(Kept { host: login.host.clone(), user: login.user.clone(), used_ms: login.used_ms })
+            }
+        }
+    }
+    out
+}
+
+pub fn password_for(store: Store, host: str, user: str) -> str {
+    let h = core.strip_www(host)
+    for login in store.logins {
+        if login.host == h && login.user == user { return login.password.clone() }
+    }
+    ""
+}
+
+pub fn encode_meta(store: Store) -> str {
+    std.json.encode(list(store))
+}
+
+pub fn decode_meta(text: str) -> Vec<Kept> {
+    match (try std.json.decode<Vec<Kept>>(text)) {
+        .Ok(v) => v
+        .Err(_) => []
+    }
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "address"
+    caps: []
+    deps: [Dep { name: "core" }]
+}

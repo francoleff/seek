@@ -1,0 +1,53 @@
+/// Files under Application Support/Seek.
+namespace app
+
+pub struct Disk {
+    pub root: str
+    pub session: session.State
+    pub library: library.Store
+    pub prefs: prefs.Settings
+    pub site: site.Store
+    pub vault: vault.Store
+}
+
+pub fn support_dir() -> str needs { Native, std.sys.Env } {
+    match std.sys.Env.var("SEEK_HOME") {
+        .Some(p) => p
+        .None => {
+            let home = text_of(Native.home())
+            if home.is_empty() {
+                match std.sys.Env.var("HOME") {
+                    .Some(h) => std.path.join(std.path.join(h, "Library/Application Support"), "Seek")
+                    .None => "/tmp/Seek"
+                }
+            } else {
+                std.path.join(std.path.join(home, "Library/Application Support"), "Seek")
+            }
+        }
+    }
+}
+
+pub fn load_disk(now_ms: u64) -> Disk needs { Native, std.sys.Env, std.sys.Fs } {
+    let root = support_dir()
+    std.sys.Fs.make_dir_all(root) ?? ()
+    Disk {
+        root: root.clone(),
+        session: session.decode(read_or(std.path.join(root, "session.json")), now_ms),
+        library: library.decode(read_or(std.path.join(root, "library.json"))),
+        prefs: prefs.decode(read_or(std.path.join(root, "prefs.json"))),
+        site: site.decode(read_or(std.path.join(root, "site.json"))),
+        vault: vault.empty(),
+    }
+}
+
+priv fn read_or(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+pub fn save_disk(disk: Disk) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(disk.root) ?? ()
+    std.sys.write_text(std.path.join(disk.root, "session.json"), session.encode(disk.session)) ?? ()
+    std.sys.write_text(std.path.join(disk.root, "library.json"), library.encode(disk.library)) ?? ()
+    std.sys.write_text(std.path.join(disk.root, "prefs.json"), prefs.encode(disk.prefs)) ?? ()
+    std.sys.write_text(std.path.join(disk.root, "site.json"), site.encode(disk.site)) ?? ()
+}

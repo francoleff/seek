@@ -1,0 +1,44 @@
+namespace address
+
+test "typed hosts become https URLs" {
+    let r = resolve("example.com", .Duckduckgo, "")
+    assert r.kind is .Navigate
+    assert r.url == "https://example.com"
+}
+
+test "local hosts stay on http" {
+    let r = resolve("localhost:3000", .Google, "")
+    assert r.kind is .Navigate
+    assert r.url == "http://localhost:3000"
+}
+
+test "words become a search" {
+    let r = resolve("blood language", .Duckduckgo, "")
+    assert r.kind is .Search
+    assert r.url.contains("duckduckgo.com")
+    assert r.url.contains("blood%20language")
+}
+
+test "explicit schemes are kept when the window can show them" {
+    let r = resolve("https://example.com/a", .Google, "")
+    assert r.url == "https://example.com/a"
+    assert as_url("mailto:a@b.c") is .None
+}
+
+test "youtube apex is rewritten to www" {
+    assert canonical("https://youtube.com/watch?v=1") == "https://www.youtube.com/watch?v=1"
+}
+
+test "0.0.0.0 opens as localhost" {
+    assert reachable("http://0.0.0.0:8080/") == "http://localhost:8080/"
+}
+
+test "custom engines accept searchTerms templates" {
+    let t = written_template("example.com/search?q={searchTerms}")
+    assert accepts_template(t)
+    assert search_url(.Custom, "example.com/search?q={searchTerms}", "a b").contains("a%20b")
+}
+
+test "email addresses are not treated as hosts" {
+    assert as_url("person@example.com") is .None
+}

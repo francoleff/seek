@@ -1,0 +1,31 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "core" }
+        Dep { name: "address" }
+        Dep { name: "session" }
+        Dep { name: "library" }
+        Dep { name: "feeds" }
+        Dep { name: "shield" }
+        Dep { name: "site" }
+        Dep { name: "migrate" }
+        Dep { name: "vault" }
+        Dep { name: "prefs" }
+    ]
+    ffi: Ffi {
+        symbols: ["seek_*"]
+        macos: Link {
+            c_sources: ["seek.m"]
+            include_dirs: ["."]
+            frameworks: ["AppKit", "WebKit", "Foundation", "Security"]
+            libs: ["sqlite3"]
+            c_flags: ["-fobjc-arc"]
+        }
+        linux: Link {
+            c_sources: ["seek_stub.c"]
+            include_dirs: ["."]
+            libs: ["sqlite3"]
+        }
+    }
+}

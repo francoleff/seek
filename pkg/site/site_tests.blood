@@ -1,0 +1,30 @@
+namespace site
+
+test "custom CSS is stored by host without www" {
+    let s = empty()
+    set_css(mut s, "www.example.com", "body { color: red }")
+    assert css_for(s, "https://example.com/a") == "body { color: red }"
+}
+
+test "hidden selectors become a stylesheet" {
+    let s = empty()
+    hide(mut s, "example.com", "#cookie", "cookie bar")
+    let css = hidden_css(s, "https://www.example.com/")
+    assert css.contains("#cookie")
+    assert css.contains("display: none")
+}
+
+test "developer mode turns on for localhost by default" {
+    let s = empty()
+    assert developer_on(s, "http://localhost:3000/")
+    assert !developer_on(s, "https://example.com/")
+}
+
+test "site store round-trips JSON" {
+    let s = empty()
+    set_css(mut s, "example.com", "p{}")
+    pause_shield(mut s, "example.com", true)
+    let back = decode(encode(s))
+    assert css_for(back, "https://example.com") == "p{}"
+    assert shield_paused(back, "https://example.com")
+}

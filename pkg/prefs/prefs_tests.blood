@@ -1,0 +1,19 @@
+namespace prefs
+
+test "default shortcuts include new tab and address" {
+    let s = defaults()
+    assert lookup(s, Combo { key: "t" }) is .Some(cmd) && cmd == "new_tab"
+    assert lookup(s, Combo { key: "l" }) is .Some(cmd) && cmd == "address"
+}
+
+test "settings round-trip through JSON" {
+    let s = Settings { layout: .Top, shield: false, archive_hours: 24, ..defaults() }
+    let back = decode(encode(s))
+    assert back.layout is .Top
+    assert !back.shield
+    assert back.archive_hours == 24
+}
+
+test "shortcut display uses mac modifiers" {
+    assert display(Combo { key: "t", shift: true }) == "⇧⌘t"
+}

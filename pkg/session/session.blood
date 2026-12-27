@@ -1,0 +1,619 @@
+/// Tabs, pins, groups, spaces, profiles, split view, peek and auto-archive.
+namespace session
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Layout { Sidebar, Top }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Axis { Horizontal, Vertical }
+
+@derive(Eq, Show, std.Json)
+pub struct Gradient {
+    pub start: str
+    pub end: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Tab {
+    pub id: u64
+    pub url: str
+    pub title: str = ""
+    pub pinned: bool = false
+    pub group: u64 = 0
+    pub last_visit_ms: u64 = 0
+    pub sleeping: bool = false
+    pub private: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Group {
+    pub id: u64
+    pub name: str
+    pub collapsed: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Space {
+    pub id: u64
+    pub name: str
+    pub colour: u64 = 0
+    pub gradient: Option<Gradient> = .None
+    pub profile: u64 = 1
+    pub shares_sign_ins: bool = false
+    pub store_id: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Profile {
+    pub id: u64
+    pub name: str
+    pub home: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Split {
+    pub tabs: Vec<u64> = []
+    pub axis: Axis = .Horizontal
+    pub sizes: Vec<f64> = []
+    pub focus: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Peek {
+    pub url: str
+    pub title: str = ""
+    pub from_tab: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Archived {
+    pub url: str
+    pub title: str
+    pub closed_ms: u64
+    pub profile: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Closed {
+    pub tab: Tab
+    pub space: u64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Window {
+    pub id: u64
+    pub profile: u64
+    pub space: u64
+    pub tabs: Vec<Tab> = []
+    pub selected: u64 = 0
+    pub split: Option<Split> = .None
+    pub peek: Option<Peek> = .None
+    pub private: bool = false
+    pub layout: Layout = .Sidebar
+    pub sidebar_folded: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct State {
+    pub next_id: u64 = 10
+    pub profiles: Vec<Profile> = []
+    pub spaces: Vec<Space> = []
+    pub groups: Vec<Group> = []
+    pub windows: Vec<Window> = []
+    pub archive: Vec<Archived> = []
+    pub closed: Vec<Closed> = []
+    pub current_window: u64 = 1
+}
+
+pub const FIRST_SPACE: u64 = 1
+pub const PERSONAL: u64 = 1
+pub const ARCHIVE_CAP: u64 = 500
+pub const ARCHIVE_MS: u64 = 30 * 86_400_000
+pub const SPLIT_MOST: u64 = 4
+
+pub fn fresh(now_ms: u64) -> State {
+    let tab = Tab { id: 2, url: "about:blank", title: "New Tab", last_visit_ms: now_ms }
+    let win = Window { id: 1, profile: PERSONAL, space: FIRST_SPACE, tabs: [tab], selected: 2 }
+    State {
+        next_id: 10,
+        profiles: [Profile { id: PERSONAL, name: "Personal", home: FIRST_SPACE }],
+        spaces: [Space { id: FIRST_SPACE, name: "Personal", colour: 0, profile: PERSONAL, shares_sign_ins: true, store_id: "default" }],
+        windows: [win],
+        current_window: 1,
+    }
+}
+
+pub fn alloc(mut state: State) -> u64 {
+    let id = state.next_id
+    state.next_id += 1
+    id
+}
+
+pub fn window_index(state: State, id: u64) -> Option<u64> {
+    let i: u64 = 0
+    for w in state.windows {
+        if w.id == id { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn current(state: State) -> Option<Window> {
+    match window_index(state, state.current_window) {
+        .Some(i) => state.windows.get_cloned(i)
+        .None => .None
+    }
+}
+
+priv fn put_window(mut state: State, move win: Window) {
+    match window_index(state, win.id) {
+        .Some(i) => {
+            let next: Vec<Window> = []
+            let at: u64 = 0
+            for w in state.windows {
+                if at == i { next.push(win.clone()) } else { next.push(w.clone()) }
+                at += 1
+            }
+            state.windows = next
+        }
+        .None => state.windows.push(win)
+    }
+}
+
+pub fn selected_tab(win: Window) -> Option<Tab> {
+    for t in win.tabs {
+        if t.id == win.selected { return .Some(t.clone()) }
+    }
+    .None
+}
+
+pub fn new_tab(mut state: State, url: str, now_ms: u64) -> u64 {
+    match current(state) {
+        .Some(win) => {
+            let id = alloc(mut state)
+            let tab = Tab { id, url: url.clone(), title: "New Tab", last_visit_ms: now_ms, private: win.private }
+            win.tabs.push(tab)
+            win.selected = id
+            win.split = .None
+            put_window(mut state, win)
+            id
+        }
+        .None => 0
+    }
+}
+
+pub fn close_tab(mut state: State, tab_id: u64, now_ms: u64, archive: bool) {
+    match current(state) {
+        .Some(win) => {
+            let kept: Vec<Tab> = []
+            let gone: Option<Tab> = .None
+            for t in win.tabs {
+                if t.id == tab_id { gone = .Some(t.clone()) } else { kept.push(t.clone()) }
+            }
+            let .Some(tab) = gone else { return }
+            if archive && !tab.private && !tab.url.is_empty() && tab.url != "about:blank" {
+                insert_front(mut state.archive, Archived { url: tab.url.clone(), title: tab.title.clone(), closed_ms: now_ms, profile: win.profile })
+                trim_archive(mut state, now_ms)
+            } else if !tab.private {
+                state.closed.push(Closed { tab: tab.clone(), space: win.space })
+                if state.closed.len() > 20 {
+                    let kept_closed: Vec<Closed> = []
+                    let ci: u64 = 0
+                    for c in state.closed {
+                        if ci > 0 { kept_closed.push(c.clone()) }
+                        ci += 1
+                    }
+                    state.closed = kept_closed
+                }
+            }
+            win.tabs = kept
+            if win.tabs.is_empty() {
+                let id = alloc(mut state)
+                win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms, private: win.private })
+                win.selected = id
+            } else if win.selected == tab_id {
+                win.selected = win.tabs[win.tabs.len() - 1].id
+            }
+            drop_split_tab(mut win, tab_id)
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+priv fn insert_front<T: std.Clone>(mut xs: Vec<T>, move item: T) {
+    let next: Vec<T> = [item]
+    for x in xs { next.push(x.clone()) }
+    xs = next
+}
+
+priv fn trim_archive(mut state: State, now_ms: u64) {
+    let kept: Vec<Archived> = []
+    for a in state.archive {
+        if now_ms >= a.closed_ms && now_ms - a.closed_ms <= ARCHIVE_MS { kept.push(a.clone()) }
+    }
+    while kept.len() > ARCHIVE_CAP { let _ = kept.pop() ?? Archived { url: "", title: "", closed_ms: 0, profile: 0 } }
+    state.archive = kept
+}
+
+pub fn reopen_closed(mut state: State, now_ms: u64) -> u64 {
+    let popped: Option<Closed> = try state.closed.pop()
+    match popped {
+        .Some(c) => {
+            match current(state) {
+                .Some(win) => {
+                    let id = alloc(mut state)
+                    let tab = Tab { id, url: c.tab.url.clone(), title: c.tab.title.clone(), last_visit_ms: now_ms, pinned: c.tab.pinned }
+                    win.tabs.push(tab)
+                    win.selected = id
+                    put_window(mut state, win)
+                    id
+                }
+                .None => 0
+            }
+        }
+        .None => 0
+    }
+}
+
+pub fn select_tab(mut state: State, tab_id: u64, now_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            for t in mut win.tabs {
+                if t.id == tab_id {
+                    t.last_visit_ms = now_ms
+                    t.sleeping = false
+                    win.selected = tab_id
+                }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn navigate(mut state: State, tab_id: u64, url: str, title: str, now_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            for t in mut win.tabs {
+                if t.id == tab_id {
+                    t.url = url.clone()
+                    if !title.is_empty() { t.title = title.clone() }
+                    t.last_visit_ms = now_ms
+                    t.sleeping = false
+                }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn pin_tab(mut state: State, tab_id: u64, pinned: bool) {
+    match current(state) {
+        .Some(win) => {
+            for t in mut win.tabs {
+                if t.id == tab_id { t.pinned = pinned }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn group_tabs(mut state: State, ids: Vec<u64>, name: str) -> u64 {
+    let gid = alloc(mut state)
+    state.groups.push(Group { id: gid, name: name.clone() })
+    match current(state) {
+        .Some(win) => {
+            for t in mut win.tabs {
+                if ids.contains(t.id) { t.group = gid }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+    gid
+}
+
+pub fn add_space(mut state: State, name: str, colour: u64, move gradient: Option<Gradient>, separate_store: bool) -> u64 {
+    let id = alloc(mut state)
+    let profile = match current(state) {
+        .Some(w) => w.profile
+        .None => PERSONAL
+    }
+    let store = if separate_store { "space-$id" } else { "default" }
+    state.spaces.push(Space { id, name: name.clone(), colour, gradient, profile, shares_sign_ins: !separate_store, store_id: store })
+    id
+}
+
+pub fn switch_space(mut state: State, space_id: u64, now_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            win.space = space_id
+            if win.tabs.is_empty() {
+                let id = alloc(mut state)
+                win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms })
+                win.selected = id
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn add_profile(mut state: State, name: str) -> u64 {
+    let pid = alloc(mut state)
+    let sid = alloc(mut state)
+    state.spaces.push(Space { id: sid, name: name.clone(), colour: 1, profile: pid, shares_sign_ins: false, store_id: "profile-$pid" })
+    state.profiles.push(Profile { id: pid, name: name.clone(), home: sid })
+    pid
+}
+
+pub fn split_selected(mut state: State) {
+    match current(state) {
+        .Some(win) => {
+            match win.split {
+                .Some(sp) => {
+                    if sp.tabs.len() >= SPLIT_MOST { return }
+                    // Need another tab: duplicate selected URL into a new pane.
+                }
+                .None => {}
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+    // Create a second pane from the selected tab.
+    match current(state) {
+        .Some(win) => {
+            let .Some(tab) = selected_tab(win.clone()) else { return }
+            let id = alloc(mut state)
+            win.tabs.push(Tab { id, url: tab.url.clone(), title: tab.title.clone(), last_visit_ms: tab.last_visit_ms })
+            match win.split {
+                .Some(sp0) => {
+                    let sp = sp0.clone()
+                    if sp.tabs.len() < SPLIT_MOST {
+                        sp.tabs.push(id)
+                        sp.sizes = even_sizes(sp.tabs.len())
+                        sp.focus = id
+                        win.split = .Some(sp)
+                    }
+                }
+                .None => {
+                    win.split = .Some(Split { tabs: [win.selected, id], sizes: [0.5, 0.5], focus: id })
+                }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+priv fn even_sizes(n: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if n == 0 { return out }
+    let share = 1.0 / n.to_f64()
+    for _i in 0..n { out.push(share) }
+    out
+}
+
+pub fn add_split_pane(mut state: State) {
+    split_selected(mut state)
+}
+
+priv fn drop_split_tab(mut win: Window, tab_id: u64) {
+            match win.split {
+                .Some(sp0) => {
+                    let sp = sp0.clone()
+                    let kept: Vec<u64> = []
+                    for sid in sp.tabs {
+                        if sid != tab_id { kept.push(sid) }
+                    }
+                    if kept.len() < 2 { win.split = .None }
+                    else {
+                        sp.tabs = kept
+                        sp.sizes = even_sizes(sp.tabs.len())
+                        win.split = .Some(sp)
+                    }
+                }
+                .None => {}
+            }
+}
+
+pub fn separate_split(mut state: State) {
+    match current(state) {
+        .Some(win) => {
+            win.split = .None
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn focus_split(mut state: State, dir: i64) {
+    match current(state) {
+        .Some(win) => {
+            match win.split {
+                .Some(sp0) => {
+                    let sp = sp0.clone()
+                    let idx = index_of(sp.tabs.clone(), sp.focus)
+                    if sp.tabs.is_empty() { return }
+                    let n = sp.tabs.len()
+                    let next = if dir < 0 {
+                        if idx == 0 { n - 1 } else { idx - 1 }
+                    } else {
+                        (idx + 1) % n
+                    }
+                    sp.focus = sp.tabs[next]
+                    win.selected = sp.focus
+                    win.split = .Some(sp)
+                    put_window(mut state, win)
+                }
+                .None => {}
+            }
+        }
+        .None => {}
+    }
+}
+
+priv fn index_of(ids: Vec<u64>, id: u64) -> u64 {
+    let i: u64 = 0
+    for x in ids {
+        if x == id { return i }
+        i += 1
+    }
+    0
+}
+
+pub fn open_peek(mut state: State, url: str) {
+    match current(state) {
+        .Some(win) => {
+            win.peek = .Some(Peek { url: url.clone(), from_tab: win.selected })
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn close_peek(mut state: State) {
+    match current(state) {
+        .Some(win) => {
+            win.peek = .None
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn keep_peek(mut state: State, now_ms: u64) -> u64 {
+    match current(state) {
+        .Some(win) => {
+            match win.peek {
+                .Some(p) => {
+                    win.peek = .None
+                    put_window(mut state, win)
+                    new_tab(mut state, p.url, now_ms)
+                }
+                .None => 0
+            }
+        }
+        .None => 0
+    }
+}
+
+pub fn set_layout(mut state: State, layout: Layout) {
+    match current(state) {
+        .Some(win) => {
+            win.layout = layout
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn toggle_layout(mut state: State) {
+    match current(state) {
+        .Some(win) => {
+            win.layout = if win.layout is .Sidebar { .Top } else { .Sidebar }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn toggle_sidebar(mut state: State) {
+    match current(state) {
+        .Some(win) => {
+            win.sidebar_folded = !win.sidebar_folded
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn auto_archive(mut state: State, now_ms: u64, hours: u64) {
+    if hours == 0 { return }
+    let limit = hours * 3_600_000
+    match current(state) {
+        .Some(win) => {
+            let ids: Vec<u64> = []
+            for t in win.tabs {
+                if t.pinned || t.private { continue }
+                if t.id == win.selected { continue }
+                if now_ms >= t.last_visit_ms && now_ms - t.last_visit_ms >= limit { ids.push(t.id) }
+            }
+            put_window(mut state, win)
+            for id in ids { close_tab(mut state, id, now_ms, true) }
+        }
+        .None => {}
+    }
+}
+
+pub fn sleep_idle(mut state: State, now_ms: u64, idle_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            for t in mut win.tabs {
+                if t.id == win.selected { continue }
+                if now_ms >= t.last_visit_ms && now_ms - t.last_visit_ms >= idle_ms { t.sleeping = true }
+            }
+            put_window(mut state, win)
+        }
+        .None => {}
+    }
+}
+
+pub fn space_store(state: State, space_id: u64) -> str {
+    for s in state.spaces {
+        if s.id == space_id { return s.store_id.clone() }
+    }
+    "default"
+}
+
+pub fn encode(state: State) -> str { std.json.encode(state) }
+
+pub fn decode(text: str, now_ms: u64) -> State {
+    match (try std.json.decode<State>(text)) {
+        .Ok(s) => if s.windows.is_empty() { fresh(now_ms) } else { s }
+        .Err(_) => fresh(now_ms)
+    }
+}
+
+pub fn jump_index(mut state: State, n: u64, now_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            let visible: Vec<u64> = []
+            for t in win.tabs {
+                if !t.pinned { visible.push(t.id) }
+            }
+            if n == 0 || n > visible.len() { return }
+            let id = visible[n - 1]
+            put_window(mut state, win)
+            select_tab(mut state, id, now_ms)
+        }
+        .None => {}
+    }
+}
+
+pub fn cycle_tab(mut state: State, dir: i64, now_ms: u64) {
+    match current(state) {
+        .Some(win) => {
+            if win.tabs.is_empty() { return }
+            let idx = {
+                let i: u64 = 0
+                let found: u64 = 0
+                for t in win.tabs {
+                    if t.id == win.selected { found = i }
+                    i += 1
+                }
+                found
+            }
+            let n = win.tabs.len()
+            let next = if dir < 0 { if idx == 0 { n - 1 } else { idx - 1 } } else { (idx + 1) % n }
+            let id = win.tabs[next].id
+            put_window(mut state, win)
+            select_tab(mut state, id, now_ms)
+        }
+        .None => {}
+    }
+}

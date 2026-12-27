@@ -1,0 +1,114 @@
+/// Snapshot of the current window for the AppKit shim.
+namespace app
+
+pub fn snapshot(disk: Disk) -> str {
+    match session.current(disk.session) {
+        .Some(win) => snapshot_window(disk, win)
+        .None => "{}"
+    }
+}
+
+priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
+    let out = "{"
+    out.push("\"layout\":\"")
+    out.push(if win.layout is .Sidebar { "sidebar" } else { "top" })
+    out.push("\",\"folded\":")
+    out.push(if win.sidebar_folded { "true" } else { "false" })
+    out.push(",\"private\":")
+    out.push(if win.private { "true" } else { "false" })
+    out.push(",\"store\":\"")
+    out.push(core.json_escape(session.space_store(disk.session, win.space)))
+    out.push("\",\"address\":\"")
+    let .Some(tab) = session.selected_tab(win.clone()) else {
+        out.push("")
+        out.push("\",\"title\":\"Seek\",\"tabs\":[],\"panes\":[],\"spaces\":[],\"profiles\":[]}")
+        return out
+    }
+    out.push(core.json_escape(tab.url))
+    out.push("\",\"title\":\"")
+    out.push(core.json_escape(if tab.title.is_empty() { "Seek" } else { tab.title.clone() }))
+    out.push("\",\"css\":\"")
+    out.push(core.json_escape(site.inject_css(disk.site, tab.url, disk.prefs.site_css, disk.prefs.hide_elements)))
+    out.push("\",\"developer\":")
+    out.push(if site.developer_on(disk.site, tab.url) { "true" } else { "false" })
+    out.push(",\"peek\":")
+    match win.peek {
+        .Some(p) => {
+            out.push("\"")
+            out.push(core.json_escape(p.url))
+            out.push("\"")
+        }
+        .None => out.push("null")
+    }
+    out.push(",\"tabs\":[")
+    let first = true
+    for t in win.tabs {
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"id\":")
+        std.text.push_u64(mut out, t.id)
+        out.push(",\"title\":\"")
+        out.push(core.json_escape(if t.title.is_empty() { t.url.clone() } else { t.title.clone() }))
+        out.push("\",\"url\":\"")
+        out.push(core.json_escape(t.url))
+        out.push("\",\"pinned\":")
+        out.push(if t.pinned { "true" } else { "false" })
+        out.push("}")
+    }
+    out.push("],\"panes\":[")
+    first = true
+    match win.split {
+        .Some(sp) => {
+            for id in sp.tabs {
+                if !first { out.push(",") }
+                first = false
+                out.push("{\"url\":\"")
+                out.push(core.json_escape(url_of(win.clone(), id)))
+                out.push("\"}")
+            }
+        }
+        .None => {
+            out.push("{\"url\":\"")
+            out.push(core.json_escape(tab.url))
+            out.push("\"}")
+        }
+    }
+    out.push("],\"spaces\":[")
+    first = true
+    let space_index: u64 = 0
+    let i: u64 = 0
+    for s in disk.session.spaces {
+        if s.profile != win.profile { continue }
+        if !first { out.push(",") }
+        first = false
+        if s.id == win.space { space_index = i }
+        out.push("{\"id\":")
+        std.text.push_u64(mut out, s.id)
+        out.push(",\"name\":\"")
+        out.push(core.json_escape(s.name))
+        out.push("\"}")
+        i += 1
+    }
+    out.push("],\"space_index\":")
+    std.text.push_u64(mut out, space_index)
+    out.push(",\"profiles\":[")
+    first = true
+    for p in disk.session.profiles {
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"id\":")
+        std.text.push_u64(mut out, p.id)
+        out.push(",\"name\":\"")
+        out.push(core.json_escape(p.name))
+        out.push("\"}")
+    }
+    out.push("]}")
+    out
+}
+
+priv fn url_of(win: session.Window, id: u64) -> str {
+    for t in win.tabs {
+        if t.id == id { return t.url.clone() }
+    }
+    "about:blank"
+}

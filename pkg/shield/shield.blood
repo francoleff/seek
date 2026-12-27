@@ -1,0 +1,106 @@
+/// Built-in ad and tracker content-blocking rules for WKContentRuleList.
+namespace shield
+
+pub fn unwanted() -> Vec<str> {
+    [
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "googletagservices.com", "google-analytics.com", "googletagmanager.com",
+        "adservice.google.com", "amazon-adsystem.com", "adnxs.com", "adsrvr.org",
+        "criteo.com", "criteo.net", "taboola.com", "outbrain.com",
+        "rubiconproject.com", "pubmatic.com", "openx.net", "casalemedia.com",
+        "smartadserver.com", "sharethrough.com", "indexww.com", "bidswitch.net",
+        "33across.com", "teads.tv", "moatads.com", "adroll.com",
+        "scorecardresearch.com", "quantserve.com", "chartbeat.com",
+        "hotjar.com", "mouseflow.com", "fullstory.com", "clarity.ms",
+        "mixpanel.com", "amplitude.com", "segment.com", "segment.io",
+        "branch.io", "appsflyer.com", "adjust.com", "analytics.tiktok.com",
+        "connect.facebook.net", "ads-twitter.com", "analytics.twitter.com",
+        "intergient.com", "btloader.com", "ad-delivery.net", "mentorsticks.com",
+        "dns-finder.com", "confiant-integrations.net", "cloudflareinsights.com",
+        "smartclip.net", "imrworldwide.com",
+    ]
+}
+
+pub fn slots() -> str {
+    ".adsbygoogle, ins.adsbygoogle, [id^=\"google_ads_\"], [id^=\"div-gpt-ad\"], [id^=\"taboola-\"], #taboola-below-article, iframe[src*=\"doubleclick.net\"], iframe[src*=\"googlesyndication\"], iframe[src*=\"amazon-adsystem\"], .ad-slot, .ad-slot-container, .top-banner-ad-container, .ad-leaderboard, .ad-billboard, .ad-giga, .ad-mpu, .ad-mrec, .ad-unit, .adunit, .adslot, .dfp-ad, .gpt-ad, .w_ad"
+}
+
+pub fn network_filter(domain: str) -> str {
+    let escaped = domain.replace(".", "\\.")
+    let out = "^https?://([^/]+\\.)?"
+    out.push(escaped)
+    out.push("[:/]")
+    out
+}
+
+pub fn paused_matches(paused: Vec<str>, host: str) -> bool {
+    for site in paused {
+        if core.host_matches(site, host) { return true }
+    }
+    false
+}
+
+/// WebKit content-rule JSON for the built-in list.
+pub fn builtin_json() -> str {
+    let out = "["
+    let first = true
+    for domain in unwanted() {
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"trigger\":{\"url-filter\":\"")
+        out.push(core.json_escape(network_filter(domain)))
+        out.push("\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}")
+    }
+    out.push(",{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\"")
+    out.push(core.json_escape(slots()))
+    out.push("\"}}]")
+    out
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CustomRule {
+    pub pattern: str
+    pub host: str = ""
+    pub block: bool = true
+}
+
+pub fn custom_json(rules: Vec<CustomRule>) -> str {
+    let out = "["
+    let first = true
+    for r in rules {
+        if r.pattern.is_empty() { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("{\"trigger\":{\"url-filter\":\"")
+        out.push(core.json_escape(r.pattern))
+        out.push("\"")
+        if !r.host.is_empty() {
+            out.push(",\"if-domain\":[\"*")
+            out.push(core.json_escape(r.host))
+            out.push("\"]")
+        }
+        out.push("},\"action\":{\"type\":\"")
+        out.push(if r.block { "block" } else { "ignore-previous-rules" })
+        out.push("\"}}")
+    }
+    if first { out.push("{\"trigger\":{\"url-filter\":\"^$\"},\"action\":{\"type\":\"ignore-previous-rules\"}}") }
+    out.push("]")
+    out
+}
+
+/// Convert a small EasyList-style subset: `||domain^` and `@@||domain^`.
+pub fn parse_filters(text: str) -> Vec<CustomRule> {
+    let out: Vec<CustomRule> = []
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("!") || t.starts_with("[") { continue }
+        if t.starts_with("@@||") && t.ends_with("^") {
+            let host = t[4..t.len() - 1].clone()
+            out.push(CustomRule { pattern: network_filter(host), host: "", block: false })
+        } else if t.starts_with("||") && t.ends_with("^") {
+            let host = t[2..t.len() - 1].clone()
+            out.push(CustomRule { pattern: network_filter(host), host: "", block: true })
+        }
+    }
+    out
+}

@@ -1,0 +1,77 @@
+namespace session
+
+test "a fresh session starts with one blank tab" {
+    let s = fresh(1)
+    let .Some(w) = current(s) else { assert false }
+    assert w.tabs.len() == 1
+    assert w.tabs[0].url == "about:blank"
+}
+
+test "new tab becomes selected" {
+    let s = fresh(1)
+    let id = new_tab(mut s, "https://example.com", 2)
+    let .Some(w) = current(s) else { assert false }
+    assert w.selected == id
+    assert w.tabs.len() == 2
+}
+
+test "closing the last tab leaves a blank tab" {
+    let s = fresh(1)
+    let .Some(w) = current(s) else { assert false }
+    close_tab(mut s, w.selected, 3, false)
+    let .Some(w2) = current(s) else { assert false }
+    assert w2.tabs.len() == 1
+}
+
+test "split view holds up to four panes" {
+    let s = fresh(1)
+    split_selected(mut s)
+    split_selected(mut s)
+    split_selected(mut s)
+    split_selected(mut s)
+    let .Some(w) = current(s) else { assert false }
+    let .Some(sp) = w.split else { assert false }
+    assert sp.tabs.len() == 4
+}
+
+test "shift-click peek can be kept as a tab" {
+    let s = fresh(1)
+    open_peek(mut s, "https://example.com")
+    let id = keep_peek(mut s, 4)
+    assert id != 0
+    let .Some(w) = current(s) else { assert false }
+    assert w.peek is .None
+}
+
+test "spaces can keep separate data stores" {
+    let s = fresh(1)
+    let id = add_space(mut s, "Work", 1, .Some(Gradient { start: "#112233", end: "#445566" }), true)
+    assert space_store(s, id) != "default"
+}
+
+test "auto archive closes idle unpinned tabs" {
+    let s = fresh(0)
+    let id = new_tab(mut s, "https://example.com", 0)
+    select_tab(mut s, 2, 0)
+    auto_archive(mut s, 13 * 3_600_000, 12)
+    let .Some(w) = current(s) else { assert false }
+    let found = false
+    for t in w.tabs { if t.id == id { found = true } }
+    assert !found
+    assert s.archive.len() == 1
+}
+
+test "session JSON round-trips" {
+    let s = fresh(1)
+    pin_tab(mut s, 2, true)
+    let back = decode(encode(s), 1)
+    let .Some(w) = current(back) else { assert false }
+    assert w.tabs[0].pinned
+}
+
+test "layout toggles between sidebar and top" {
+    let s = fresh(1)
+    toggle_layout(mut s)
+    let .Some(w) = current(s) else { assert false }
+    assert w.layout is .Top
+}

@@ -1,0 +1,39 @@
+namespace library
+
+test "bookmarks skip duplicates and search by title" {
+    let s = empty()
+    let a = add_bookmark(mut s, "Example", "https://example.com", "", 1)
+    let b = add_bookmark(mut s, "Example", "https://example.com", "", 2)
+    assert a == b
+    assert search_bookmarks(s, "exam").len() == 1
+}
+
+test "history is newest first when searched" {
+    let s = empty()
+    record_visit(mut s, "https://a.example", "A", 1, 1)
+    record_visit(mut s, "https://b.example", "B", 2, 1)
+    let hits = search_history(s, "", 1)
+    assert hits.len() == 2
+    assert hits[0].url == "https://b.example"
+}
+
+test "downloads move from running to finished" {
+    let s = empty()
+    let id = start_download(mut s, "https://example.com/f.zip", "f.zip", 1)
+    finish_download(mut s, id, "/tmp/f.zip", true)
+    assert s.downloads[0].state is .Finished
+}
+
+test "netscape HTML import reads anchors" {
+    let s = empty()
+    let n = import_netscape("<DL><DT><A HREF=\"https://example.com\">Example</A></DL>", mut s, 1)
+    assert n == 1
+    assert s.bookmarks[0].url == "https://example.com"
+}
+
+test "library JSON round-trips" {
+    let s = empty()
+    add_bookmark(mut s, "A", "https://a.example", "f", 1)
+    let back = decode(encode(s))
+    assert back.bookmarks.len() == 1
+}

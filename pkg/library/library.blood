@@ -1,0 +1,227 @@
+/// Bookmarks, history and downloads.
+namespace library
+
+@derive(Eq, Show, std.Json)
+pub struct Bookmark {
+    pub id: u64
+    pub title: str
+    pub url: str
+    pub folder: str = ""
+    pub added_ms: u64 = 0
+}
+
+@derive(Eq, Show, std.Json)
+pub struct HistoryEntry {
+    pub url: str
+    pub title: str
+    pub visit_ms: u64
+    pub profile: u64 = 1
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum DownloadState { Running, Finished, Failed, Cancelled }
+
+@derive(Eq, Show, std.Json)
+pub struct Download {
+    pub id: u64
+    pub url: str
+    pub filename: str
+    pub path: str = ""
+    pub state: DownloadState = .Running
+    pub received: u64 = 0
+    pub total: u64 = 0
+    pub profile: u64 = 1
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Store {
+    pub next_id: u64 = 1
+    pub bookmarks: Vec<Bookmark> = []
+    pub history: Vec<HistoryEntry> = []
+    pub downloads: Vec<Download> = []
+}
+
+pub fn empty() -> Store { Store {} }
+
+pub fn add_bookmark(mut store: Store, title: str, url: str, folder: str, now_ms: u64) -> u64 {
+    if !core.is_web(url) && !url.starts_with("file:") { return 0 }
+    for b in store.bookmarks {
+        if b.url == url { return b.id }
+    }
+    let id = store.next_id
+    store.next_id += 1
+    store.bookmarks.push(Bookmark { id, title: title.clone(), url: url.clone(), folder: folder.clone(), added_ms: now_ms })
+    id
+}
+
+pub fn remove_bookmark(mut store: Store, id: u64) {
+    let kept: Vec<Bookmark> = []
+    for b in store.bookmarks {
+        if b.id != id { kept.push(b.clone()) }
+    }
+    store.bookmarks = kept
+}
+
+pub fn search_bookmarks(store: Store, query: str) -> Vec<Bookmark> {
+    let q = std.text.ascii_lower_str(query)
+    let out: Vec<Bookmark> = []
+    for b in store.bookmarks {
+        if q.is_empty() || std.text.ascii_lower_str(b.title).contains(q) || std.text.ascii_lower_str(b.url).contains(q) {
+            out.push(b.clone())
+        }
+    }
+    out
+}
+
+pub fn record_visit(mut store: Store, url: str, title: str, now_ms: u64, profile: u64) {
+    if url.is_empty() || url == "about:blank" || url.starts_with("seek:") { return }
+    store.history.push(HistoryEntry { url: url.clone(), title: title.clone(), visit_ms: now_ms, profile })
+    if store.history.len() > 10_000 {
+        let kept: Vec<HistoryEntry> = []
+        let skip = store.history.len() - 10_000
+        let i: u64 = 0
+        for h in store.history {
+            if i >= skip { kept.push(h.clone()) }
+            i += 1
+        }
+        store.history = kept
+    }
+}
+
+pub fn search_history(store: Store, query: str, profile: u64) -> Vec<HistoryEntry> {
+    let q = std.text.ascii_lower_str(query)
+    let out: Vec<HistoryEntry> = []
+    let i = store.history.len()
+    while i > 0 {
+        i -= 1
+        match store.history.get_cloned(i) {
+            .Some(h) => {
+                if h.profile != profile { continue }
+                if q.is_empty() || std.text.ascii_lower_str(h.title).contains(q) || std.text.ascii_lower_str(h.url).contains(q) {
+                    out.push(h)
+                }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+pub fn clear_history(mut store: Store, profile: u64) {
+    let kept: Vec<HistoryEntry> = []
+    for h in store.history {
+        if h.profile != profile { kept.push(h.clone()) }
+    }
+    store.history = kept
+}
+
+pub fn start_download(mut store: Store, url: str, filename: str, profile: u64) -> u64 {
+    let id = store.next_id
+    store.next_id += 1
+    store.downloads.push(Download { id, url: url.clone(), filename: filename.clone(), profile })
+    id
+}
+
+pub fn finish_download(mut store: Store, id: u64, path: str, ok: bool) {
+    for d in mut store.downloads {
+        if d.id == id {
+            d.path = path.clone()
+            d.state = if ok { .Finished } else { .Failed }
+        }
+    }
+}
+
+pub fn search_downloads(store: Store, query: str) -> Vec<Download> {
+    let q = std.text.ascii_lower_str(query)
+    let out: Vec<Download> = []
+    for d in store.downloads {
+        if q.is_empty() || std.text.ascii_lower_str(d.filename).contains(q) || std.text.ascii_lower_str(d.url).contains(q) {
+            out.push(d.clone())
+        }
+    }
+    out
+}
+
+pub fn encode(store: Store) -> str { std.json.encode(store) }
+
+pub fn decode(text: str) -> Store {
+    match (try std.json.decode<Store>(text)) {
+        .Ok(s) => s
+        .Err(_) => empty()
+    }
+}
+
+/// Netscape bookmark HTML used by every major browser.
+pub fn export_netscape(store: Store) -> str {
+    let out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n"
+    for b in store.bookmarks {
+        out.push("    <DT><A HREF=\"")
+        out.push(b.url.clone())
+        out.push("\">")
+        out.push(b.title.clone())
+        out.push("</A>\n")
+    }
+    out.push("</DL><p>\n")
+    out
+}
+
+pub fn import_netscape(html: str, mut store: Store, now_ms: u64) -> u64 {
+    let added: u64 = 0
+    let lower = std.text.ascii_lower_str(html)
+    let i: u64 = 0
+    while i < html.len() {
+        match find_href(html, lower, i) {
+            .Some(hit) => {
+                if add_bookmark(mut store, hit.title, hit.url, "", now_ms) != 0 { added += 1 }
+                i = hit.next
+            }
+            .None => break
+        }
+    }
+    added
+}
+
+@derive(Eq, Show)
+priv struct Hit { url: str, title: str, next: u64 }
+
+priv fn find_href(html: str, lower: str, from: u64) -> Option<Hit> {
+    match (try lower.find_from("<a ", from)) {
+        .Ok(at) => {
+            match (try lower.find_from("href=", at)) {
+                .Ok(h) => {
+                    let start = h + 5
+                    if start >= html.len() { return .None }
+                    let quote = html.byte(start)
+                    let url_start = if quote == '"' || quote == '\'' { start + 1 } else { start }
+                    let url_end = scan_url_end(html, url_start, quote)
+                    let url = html[url_start..url_end].clone()
+                    match (try html.find_from(">", url_end)) {
+                        .Ok(gt) => {
+                            match (try lower.find_from("</a>", gt)) {
+                                .Ok(end) => .Some(Hit { url, title: html[gt + 1..end].clone(), next: end + 4 })
+                                .Err(_) => .None
+                            }
+                        }
+                        .Err(_) => .None
+                    }
+                }
+                .Err(_) => .None
+            }
+        }
+        .Err(_) => .None
+    }
+}
+
+priv fn scan_url_end(html: str, start: u64, quote: u8) -> u64 {
+    let i = start
+    while i < html.len() {
+        let b = html.byte(i)
+        if quote == '"' || quote == '\'' {
+            if b == quote { return i }
+        } else if b == ' ' || b == '>' {
+            return i
+        }
+        i += 1
+    }
+    html.len()
+}

@@ -1,0 +1,26 @@
+namespace feeds
+
+test "RSS items keep title and link" {
+    let xml = "<?xml version=\"1.0\"?><rss><channel><title>News</title><item><title>One</title><link>https://example.com/1</link></item></channel></rss>"
+    let .Some(feed) = parse(xml, "https://example.com/rss") else { assert false }
+    assert feed.title == "News"
+    assert feed.items.len() == 1
+    assert feed.items[0].url == "https://example.com/1"
+}
+
+test "Atom entries use alternate href" {
+    let xml = "<feed><title>Atom</title><entry><title>Post</title><link rel=\"alternate\" href=\"https://example.com/p\"/></entry></feed>"
+    let .Some(feed) = parse(xml, "https://example.com/atom") else { assert false }
+    assert feed.items.len() == 1
+    assert feed.items[0].title == "Post"
+}
+
+test "HTML pages are not feeds" {
+    assert parse("<html><body>hi</body></html>", "https://example.com") is .None
+}
+
+test "discover finds an alternate RSS link" {
+    let html = "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"/feed.xml\"></head></html>"
+    let .Some(url) = discover(html, "https://example.com/blog") else { assert false }
+    assert url == "https://example.com/feed.xml"
+}

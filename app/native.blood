@@ -1,0 +1,39 @@
+/// C ABI of the WebKit/AppKit shim.
+namespace app
+
+pub extern service Native {
+    fn start() -> i32 = "seek_start"
+    fn poll() -> i32 = "seek_poll"
+    fn event_id() -> i64 = "seek_event_id"
+    fn event_flag() -> i32 = "seek_event_flag"
+    fn event_text() -> std.ffi.CStr = "seek_event_text"
+    fn event_title() -> std.ffi.CStr = "seek_event_title"
+    fn render(json: std.ffi.CStr) = "seek_render"
+    fn load(pane: i32, url: std.ffi.CStr) = "seek_load"
+    fn eval(pane: i32, js: std.ffi.CStr) = "seek_eval"
+    fn back(pane: i32) = "seek_back"
+    fn forward(pane: i32) = "seek_forward"
+    fn reload(pane: i32, from_origin: i32) = "seek_reload"
+    fn find(pane: i32, text: std.ffi.CStr) = "seek_find"
+    fn set_shield(json: std.ffi.CStr, enabled: i32) = "seek_set_shield"
+    fn apply_css(pane: i32, css: std.ffi.CStr) = "seek_apply_css"
+    fn inspector(pane: i32) = "seek_inspector"
+    fn quit() = "seek_quit"
+    fn keychain_save(host: std.ffi.CStr, user: std.ffi.CStr, password: std.ffi.CStr) -> i32 = "seek_keychain_save"
+    fn keychain_get(host: std.ffi.CStr, user: std.ffi.CStr) -> std.ffi.CStr = "seek_keychain_get"
+    fn sqlite_history(path: std.ffi.CStr, sql: std.ffi.CStr) -> i32 = "seek_sqlite_history"
+    fn sqlite_text(row: i32, col: i32) -> std.ffi.CStr = "seek_sqlite_text"
+    fn sqlite_rows() -> i32 = "seek_sqlite_rows"
+    fn sqlite_close() = "seek_sqlite_close"
+    fn home() -> std.ffi.CStr = "seek_home"
+    fn smoke() -> i32 = "seek_smoke"
+}
+
+pub fn cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { std.Malformed } {
+    // from_str copies into the arena
+    std.ffi.CStr.from_str(s)?
+}
+
+pub fn text_of(c: std.ffi.CStr) -> str {
+    c.to_str() ?? ""
+}

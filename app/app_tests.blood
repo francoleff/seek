@@ -1,0 +1,50 @@
+namespace app
+
+test "snapshot JSON names the selected address" {
+    let disk = Disk {
+        root: "/tmp/seek-test",
+        session: session.fresh(1),
+        library: library.empty(),
+        prefs: prefs.defaults(),
+        site: site.empty(),
+        vault: vault.empty(),
+    }
+    let json = snapshot(disk)
+    assert json.contains("about:blank")
+    assert json.contains("sidebar")
+}
+
+test "typed hosts navigate the selected tab" {
+    let disk = Disk {
+        root: "/tmp/seek-test",
+        session: session.fresh(1),
+        library: library.empty(),
+        prefs: prefs.defaults(),
+        site: site.empty(),
+        vault: vault.empty(),
+    }
+    go(mut disk, "example.com", 2)
+    let .Some(win) = session.current(disk.session) else { assert false }
+    let .Some(tab) = session.selected_tab(win) else { assert false }
+    assert tab.url == "https://example.com"
+    assert disk.library.history.len() == 1
+}
+
+test "persist files round-trip through an in-memory disk" {
+    provide { std.sys.MemFs } {
+        let disk = Disk {
+            root: "/seek",
+            session: session.fresh(1),
+            library: library.empty(),
+            prefs: prefs.defaults(),
+            site: site.empty(),
+            vault: vault.empty(),
+        }
+        library.add_bookmark(mut disk.library, "Ex", "https://example.com", "", 1)
+        save_disk(disk)
+        let back_lib = library.decode(std.sys.Fs.read_text("/seek/library.json") ?? "")
+        assert back_lib.bookmarks.len() == 1
+        let back_session = session.decode(std.sys.Fs.read_text("/seek/session.json") ?? "", 1)
+        assert back_session.windows.len() == 1
+    }
+}
