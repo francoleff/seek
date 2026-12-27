@@ -40,7 +40,10 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
     else if kind == 3 { session.select_tab(mut disk.session, id.to_u64(), now) }
     else if kind == 4 {
         match session.current(disk.session) {
-            .Some(win) => session.close_tab(mut disk.session, win.selected, now, false)
+            .Some(win) => {
+                let tid = if id != 0 { id.to_u64() } else { win.selected }
+                session.close_tab(mut disk.session, tid, now, false)
+            }
             .None => {}
         }
     }
@@ -54,7 +57,8 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
     else if kind == 9 {
         match session.current(disk.session) {
             .Some(win) => {
-                match session.selected_tab(win) {
+                let tid = if id != 0 { id.to_u64() } else { win.selected }
+                match tab_by_id(win, tid) {
                     .Some(tab) => session.pin_tab(mut disk.session, tab.id, !tab.pinned)
                     .None => {}
                 }
@@ -148,6 +152,9 @@ priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Aren
         let hits = library.search_history(disk.library, "", 1)
         if !hits.is_empty() { go(mut disk, hits[0].url, now) }
     }
+    else if cmd == "address" { }
+    else if cmd == "downloads" { }
+    else if cmd == "settings" { }
     else if cmd == "prev_tab" { session.cycle_tab(mut disk.session, 0 - 1, now) }
     else if cmd == "next_tab" { session.cycle_tab(mut disk.session, 1, now) }
     else if cmd == "duplicate" {
@@ -161,6 +168,13 @@ priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Aren
             .None => {}
         }
     }
+}
+
+priv fn tab_by_id(win: session.Window, id: u64) -> Option<session.Tab> {
+    for t in win.tabs {
+        if t.id == id { return .Some(t.clone()) }
+    }
+    .None
 }
 
 pub fn paint(disk: Disk) needs { Native, std.mem.Arena } {

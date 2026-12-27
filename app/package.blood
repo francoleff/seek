@@ -18,7 +18,7 @@ Package {
         macos: Link {
             c_sources: ["seek.m"]
             include_dirs: ["."]
-            frameworks: ["AppKit", "WebKit", "Foundation", "Security"]
+            frameworks: ["AppKit", "WebKit", "Foundation", "Security", "QuartzCore", "ImageIO"]
             libs: ["sqlite3"]
             c_flags: ["-fobjc-arc"]
         }

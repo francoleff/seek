@@ -16,6 +16,13 @@ blood test
 mkdir -p "$ROOT/build/Seek.app/Contents/MacOS" "$ROOT/build/Seek.app/Contents/Resources"
 blood build app.main -o "$ROOT/build/Seek.app/Contents/MacOS/Seek"
 cp "$ROOT/native/Info.plist" "$ROOT/build/Seek.app/Contents/Info.plist"
+if [ ! -f "$ROOT/native/AppIcon.icns" ]; then
+    ICONSET="$ROOT/build/AppIcon.iconset"
+    rm -rf "$ICONSET"
+    swift "$ROOT/native/make_icon.swift" "$ICONSET"
+    iconutil -c icns "$ICONSET" -o "$ROOT/native/AppIcon.icns"
+fi
+cp "$ROOT/native/AppIcon.icns" "$ROOT/build/Seek.app/Contents/Resources/AppIcon.icns"
 chmod +x "$ROOT/build/Seek.app/Contents/MacOS/Seek"
 echo "Built $ROOT/build/Seek.app"
 echo "Launch with: open \"$ROOT/build/Seek.app\""

@@ -12,6 +12,9 @@ test "snapshot JSON names the selected address" {
     let json = snapshot(disk)
     assert json.contains("about:blank")
     assert json.contains("sidebar")
+    assert json.contains("\"selected\":")
+    assert json.contains("\"colour\":")
+    assert json.contains("\"appearance\":")
 }
 
 test "typed hosts navigate the selected tab" {

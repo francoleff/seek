@@ -49,7 +49,7 @@ Legend: **ported** = Blood logic + UI path exists; **logic** = Blood model/tests
 | `Session.swift`, `Store.swift` | `app/persist.blood` | ported |
 | `Shortcuts.swift` | `prefs` | ported |
 | `Settings.swift`, `Prefs.swift` | `prefs.Settings` | logic |
-| `Design.swift` | AppKit default chrome | gap (no Search theme system) |
+| `Design.swift` | `app/seek.m` chrome: full-size content, vibrancy, SF Symbols, card stage, space tint | ported (macOS) |
 
 ### Library, feeds, site
 

@@ -63,7 +63,8 @@ blood build app.main -o /tmp/seek
 | `pkg/vault` | Password metadata (secrets go to the macOS keychain) |
 | `pkg/prefs` | Settings and keyboard shortcuts |
 | `app/` | App loop, JSON persistence, WebKit FFI |
-| `app/seek.m` | AppKit + WebKit shim (`WKWebView`, `WKContentRuleList`, data stores, downloads, keychain, SQLite) |
+| `app/seek.m` | AppKit + WebKit shim (`WKWebView`, `WKContentRuleList`, data stores, downloads, keychain, SQLite) and Search-style window chrome |
+| `native/AppIcon.icns` | Dock and Applications icon |
 
 User data lives in `~/Library/Application Support/Seek/`. Set `SEEK_HOME` to isolate a run.
 

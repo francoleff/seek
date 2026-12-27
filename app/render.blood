@@ -16,12 +16,22 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
     out.push(if win.sidebar_folded { "true" } else { "false" })
     out.push(",\"private\":")
     out.push(if win.private { "true" } else { "false" })
+    out.push(",\"appearance\":\"")
+    out.push(match disk.prefs.appearance {
+        .Light => "light"
+        .Dark => "dark"
+        .System => "system"
+    })
+    out.push("\",\"shield\":")
+    out.push(if disk.prefs.shield { "true" } else { "false" })
     out.push(",\"store\":\"")
     out.push(core.json_escape(session.space_store(disk.session, win.space)))
-    out.push("\",\"address\":\"")
+    out.push("\",\"selected\":")
+    std.text.push_u64(mut out, win.selected)
+    out.push(",\"address\":\"")
     let .Some(tab) = session.selected_tab(win.clone()) else {
         out.push("")
-        out.push("\",\"title\":\"Seek\",\"tabs\":[],\"panes\":[],\"spaces\":[],\"profiles\":[]}")
+        out.push("\",\"title\":\"Seek\",\"tabs\":[],\"panes\":[],\"spaces\":[],\"profiles\":[],\"downloads\":[]}")
         return out
     }
     out.push(core.json_escape(tab.url))
@@ -40,6 +50,30 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
         }
         .None => out.push("null")
     }
+    out.push(",\"colour\":")
+    let colour: u64 = 0
+    let grad_start = ""
+    let grad_end = ""
+    for s in disk.session.spaces {
+        if s.id == win.space {
+            colour = s.colour
+            match s.gradient {
+                .Some(g) => {
+                    grad_start = g.start.clone()
+                    grad_end = g.end.clone()
+                }
+                .None => {}
+            }
+        }
+    }
+    std.text.push_u64(mut out, colour)
+    if !grad_start.is_empty() {
+        out.push(",\"grad_start\":\"")
+        out.push(core.json_escape(grad_start))
+        out.push("\",\"grad_end\":\"")
+        out.push(core.json_escape(grad_end))
+        out.push("\"")
+    }
     out.push(",\"tabs\":[")
     let first = true
     for t in win.tabs {
@@ -53,6 +87,8 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
         out.push(core.json_escape(t.url))
         out.push("\",\"pinned\":")
         out.push(if t.pinned { "true" } else { "false" })
+        out.push(",\"selected\":")
+        out.push(if t.id == win.selected { "true" } else { "false" })
         out.push("}")
     }
     out.push("],\"panes\":[")
@@ -86,7 +122,9 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
         std.text.push_u64(mut out, s.id)
         out.push(",\"name\":\"")
         out.push(core.json_escape(s.name))
-        out.push("\"}")
+        out.push("\",\"colour\":")
+        std.text.push_u64(mut out, s.colour)
+        out.push("}")
         i += 1
     }
     out.push("],\"space_index\":")
@@ -101,6 +139,26 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
         out.push(",\"name\":\"")
         out.push(core.json_escape(p.name))
         out.push("\"}")
+    }
+    out.push("],\"downloads\":[")
+    first = true
+    let shown: u64 = 0
+    let di = disk.library.downloads.len()
+    while di > 0 && shown < 8 {
+        di -= 1
+        match disk.library.downloads.get_cloned(di) {
+            .Some(d) => {
+                if !first { out.push(",") }
+                first = false
+                out.push("{\"filename\":\"")
+                out.push(core.json_escape(d.filename))
+                out.push("\",\"path\":\"")
+                out.push(core.json_escape(d.path))
+                out.push("\"}")
+                shown += 1
+            }
+            .None => {}
+        }
     }
     out.push("]}")
     out
