@@ -47,6 +47,8 @@ typedef struct SeekUi {
     int dev_open;
     int bookmarked;
     int find_open;
+    int zoom;
+    int javascript;
     int sheet; /* 0 none, 1 downloads, 2 bookmarks, 3 history, 4 settings */
     int colour;
     int space_index;
@@ -128,6 +130,8 @@ void seek_web_css(int pane, const char *css);
 void seek_web_devtools(int pane);
 void seek_web_store(int pane, const char *store, int private_mode);
 void seek_web_peek(const char *url);
+void seek_web_set_zoom(int64_t percent);
+void seek_web_set_javascript(int enabled);
 
 void seek_home_init(void);
 const char *seek_home_path(void);

@@ -19,6 +19,20 @@ char g_text[4096];
 char g_title_buf[1024];
 ULONGLONG g_smoke_until = 0;
 
+enum { SEEK_EVENT_CAP = 32 };
+
+typedef struct SeekQueuedEvent {
+    int kind;
+    int64_t ident;
+    int flag;
+    char text[4096];
+    char title[1024];
+} SeekQueuedEvent;
+
+static SeekQueuedEvent g_queue[SEEK_EVENT_CAP];
+static int g_q_head = 0;
+static int g_q_count = 0;
+
 static void copy_cap(char *dest, size_t cap, const char *src) {
     if (!dest || cap == 0) return;
     if (!src) src = "";
@@ -27,11 +41,38 @@ static void copy_cap(char *dest, size_t cap, const char *src) {
 }
 
 void seek_set_event(int kind, int64_t id, int flag, const char *text, const char *title) {
-    g_kind = kind;
-    g_id = id;
-    g_flag = flag;
-    copy_cap(g_text, sizeof(g_text), text);
-    copy_cap(g_title_buf, sizeof(g_title_buf), title);
+    if (g_q_count >= SEEK_EVENT_CAP) {
+        g_q_head = (g_q_head + 1) % SEEK_EVENT_CAP;
+        g_q_count--;
+    }
+    SeekQueuedEvent *slot = &g_queue[(g_q_head + g_q_count) % SEEK_EVENT_CAP];
+    ZeroMemory(slot, sizeof(*slot));
+    slot->kind = kind;
+    slot->ident = id;
+    slot->flag = flag;
+    copy_cap(slot->text, sizeof(slot->text), text);
+    copy_cap(slot->title, sizeof(slot->title), title);
+    g_q_count++;
+}
+
+static int take_event(void) {
+    if (g_q_count == 0) {
+        g_kind = SEEK_IDLE;
+        g_id = 0;
+        g_flag = 0;
+        g_text[0] = 0;
+        g_title_buf[0] = 0;
+        return SEEK_IDLE;
+    }
+    SeekQueuedEvent ev = g_queue[g_q_head];
+    g_q_head = (g_q_head + 1) % SEEK_EVENT_CAP;
+    g_q_count--;
+    g_kind = ev.kind;
+    g_id = ev.ident;
+    g_flag = ev.flag;
+    copy_cap(g_text, sizeof(g_text), ev.text);
+    copy_cap(g_title_buf, sizeof(g_title_buf), ev.title);
+    return g_kind;
 }
 
 void seek_web_pump(DWORD milliseconds, int until_ready) {
@@ -96,9 +137,7 @@ int seek_poll(void) {
     seek_web_pump(20, 0);
     if (g_quit) return SEEK_QUIT;
     if (g_smoke && GetTickCount64() >= g_smoke_until) return SEEK_QUIT;
-    int kind = g_kind;
-    g_kind = SEEK_IDLE;
-    return kind;
+    return take_event();
 }
 
 int64_t seek_event_id(void) { return g_id; }
@@ -122,6 +161,14 @@ void seek_set_shield(const char *json, int enabled) {
     seek_shield_set(json ? json : "[]", enabled);
     g_ui.shield = enabled ? 1 : 0;
     seek_web_css(0, g_ui.css ? g_ui.css : "");
+}
+
+void seek_set_zoom(int64_t percent) {
+    seek_web_set_zoom(percent);
+}
+
+void seek_set_javascript(int enabled) {
+    seek_web_set_javascript(enabled);
 }
 
 void seek_apply_css(int pane, const char *css) { seek_web_css(pane, css); }

@@ -80,20 +80,19 @@ SEEK_SMOKE=1 ./build/Seek.app/Contents/MacOS/Seek
 
 ### Windows
 
-When `build.ps1` is present:
-
 ```powershell
 .\build.ps1
+.\build\Seek.exe
 ```
 
-That script builds `Seek.exe`. Until native Windows support lands, use `blood check` and `blood test` for the Blood packages.
+`build.ps1` fetches the SQLite amalgamation and WebView2 loader, runs `blood check` and `blood test`, and builds `build/Seek.exe`.
 
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.
 2. Keep changes focused. Match the existing Blood style in `pkg/` and `app/`.
 3. Add or update tests for behavior changes.
-4. Run `blood check` and `blood test`. On macOS, also run `./build.sh`. On Windows, run `.\build.ps1` when that script is present.
+4. Run `blood check` and `blood test`. On macOS, also run `./build.sh`. On Windows, run `.\build.ps1`.
 5. Open a pull request against `main` and describe the change, the platforms you tested, and any UI impact.
 
 CI runs the same Blood `0.0.25` checks on macOS and Windows for every pull request.

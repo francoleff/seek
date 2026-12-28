@@ -36,6 +36,8 @@ static HWND g_host = NULL;
 static char g_error[640];
 static int g_env_failed = 0;
 static HMODULE g_loader = NULL;
+static double g_zoom = 1.0;
+static BOOL g_javascript = TRUE;
 
 typedef HRESULT (STDMETHODCALLTYPE *CreateEnvFn)(
     PCWSTR browserExecutableFolder,
@@ -268,6 +270,92 @@ static HRESULT STDMETHODCALLTYPE block_invoke(ICoreWebView2WebResourceRequestedE
 static const ICoreWebView2WebResourceRequestedEventHandlerVtbl BLOCK_VT =
     SEEK_VT(ICoreWebView2WebResourceRequestedEventHandler, block_qi, block_invoke);
 
+typedef struct SeekDownloadWatch {
+    const void *lpVtbl;
+    LONG ref;
+    ICoreWebView2DownloadOperation *op;
+    EventRegistrationToken token;
+    char *path;
+    char *name;
+    int finished;
+} SeekDownloadWatch;
+
+static ULONG STDMETHODCALLTYPE watch_add(IUnknown *self) {
+    return (ULONG)InterlockedIncrement(&((SeekDownloadWatch *)self)->ref);
+}
+static ULONG STDMETHODCALLTYPE watch_rel(IUnknown *self) {
+    SeekDownloadWatch *watch = (SeekDownloadWatch *)self;
+    LONG n = InterlockedDecrement(&watch->ref);
+    if (n == 0) {
+        if (watch->op) ICoreWebView2DownloadOperation_Release(watch->op);
+        free(watch->path);
+        free(watch->name);
+        free(watch);
+    }
+    return (ULONG)n;
+}
+static HRESULT STDMETHODCALLTYPE watch_qi(IUnknown *self, REFIID riid, void **out) {
+    if (!out) return E_POINTER;
+    if (IsEqualIID(riid, &IID_ICoreWebView2StateChangedEventHandler) || IsEqualIID(riid, &IID_IUnknown)) {
+        watch_add(self);
+        *out = self;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static void finish_download_watch(SeekDownloadWatch *watch, int ok) {
+    if (!watch || watch->finished) return;
+    watch->finished = 1;
+    seek_set_event(SEEK_DOWNLOAD_DONE, 0, ok ? 1 : 0, watch->path ? watch->path : "", watch->name ? watch->name : "download");
+}
+
+static HRESULT STDMETHODCALLTYPE watch_invoke(ICoreWebView2StateChangedEventHandler *self, ICoreWebView2DownloadOperation *sender, IUnknown *args) {
+    (void)args;
+    SeekDownloadWatch *watch = (SeekDownloadWatch *)self;
+    ICoreWebView2DownloadOperation *op = sender ? sender : watch->op;
+    if (!op || watch->finished) return S_OK;
+    COREWEBVIEW2_DOWNLOAD_STATE state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+    if (FAILED(ICoreWebView2DownloadOperation_get_State(op, &state))) return S_OK;
+    if (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
+        finish_download_watch(watch, 1);
+    } else if (state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) {
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+        ICoreWebView2DownloadOperation_get_InterruptReason(op, &reason);
+        if (reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED) finish_download_watch(watch, 0);
+    }
+    return S_OK;
+}
+static const ICoreWebView2StateChangedEventHandlerVtbl WATCH_VT = {
+    (HRESULT(STDMETHODCALLTYPE *)(ICoreWebView2StateChangedEventHandler *, REFIID, void **))watch_qi,
+    (ULONG(STDMETHODCALLTYPE *)(ICoreWebView2StateChangedEventHandler *))watch_add,
+    (ULONG(STDMETHODCALLTYPE *)(ICoreWebView2StateChangedEventHandler *))watch_rel,
+    watch_invoke
+};
+
+static int watch_download(ICoreWebView2DownloadOperation *op, const char *path, const char *name) {
+    if (!op) return 0;
+    SeekDownloadWatch *watch = (SeekDownloadWatch *)calloc(1, sizeof(*watch));
+    if (!watch) return 0;
+    watch->lpVtbl = &WATCH_VT;
+    watch->ref = 1;
+    ICoreWebView2DownloadOperation_AddRef(op);
+    watch->op = op;
+    seek_copy(&watch->path, path ? path : "");
+    seek_copy(&watch->name, name ? name : "download");
+    if (FAILED(ICoreWebView2DownloadOperation_add_StateChanged(op, (ICoreWebView2StateChangedEventHandler *)watch, &watch->token))) {
+        watch_rel((IUnknown *)watch);
+        return 0;
+    }
+    COREWEBVIEW2_DOWNLOAD_STATE state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+    if (SUCCEEDED(ICoreWebView2DownloadOperation_get_State(op, &state))) {
+        if (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) finish_download_watch(watch, 1);
+        else if (state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED) finish_download_watch(watch, 0);
+    }
+    return 1;
+}
+
 BOX_QI(down_qi, IID_ICoreWebView2DownloadStartingEventHandler)
 static HRESULT STDMETHODCALLTYPE down_invoke(ICoreWebView2DownloadStartingEventHandler *self, ICoreWebView2 *sender, ICoreWebView2DownloadStartingEventArgs *args) {
     (void)self;
@@ -281,10 +369,23 @@ static HRESULT STDMETHODCALLTYPE down_invoke(ICoreWebView2DownloadStartingEventH
     char *path = seek_narrow(dest);
     const wchar_t *leaf = dest[0] ? PathFindFileNameW(dest) : L"download";
     char *name = seek_narrow(leaf);
-    seek_set_event(SEEK_DOWNLOAD, 0, 0, path ? path : "", name ? name : "download");
+    ICoreWebView2DownloadOperation *op = NULL;
+    ICoreWebView2DownloadStartingEventArgs_get_DownloadOperation(args, &op);
+    LPWSTR uri = NULL;
+    if (op) ICoreWebView2DownloadOperation_get_Uri(op, &uri);
+    char *source = seek_narrow(uri ? uri : L"");
+    const char *url = (source && source[0]) ? source : (path ? path : "");
+    const char *filename = (name && name[0]) ? name : "download";
+    seek_set_event(SEEK_DOWNLOAD, 0, 0, url, filename);
+    if (!watch_download(op, path ? path : "", filename)) {
+        seek_set_event(SEEK_DOWNLOAD_DONE, 0, dest[0] ? 1 : 0, path ? path : "", filename);
+    }
+    if (op) ICoreWebView2DownloadOperation_Release(op);
     CoTaskMemFree(suggested);
+    CoTaskMemFree(uri);
     free(path);
     free(name);
+    free(source);
     return S_OK;
 }
 static const ICoreWebView2DownloadStartingEventHandlerVtbl DOWN_VT =
@@ -328,8 +429,35 @@ static void wire(SeekPane *pane, int index) {
     if (SUCCEEDED(ICoreWebView2_get_Settings(pane->web, &settings)) && settings) {
         ICoreWebView2Settings_put_AreDevToolsEnabled(settings, TRUE);
         ICoreWebView2Settings_put_IsStatusBarEnabled(settings, FALSE);
+        ICoreWebView2Settings_put_IsScriptEnabled(settings, g_javascript);
         ICoreWebView2Settings_Release(settings);
     }
+    if (pane->controller) ICoreWebView2Controller_put_ZoomFactor(pane->controller, g_zoom);
+}
+
+static void apply_view_prefs(SeekPane *pane) {
+    if (!pane) return;
+    if (pane->controller) ICoreWebView2Controller_put_ZoomFactor(pane->controller, g_zoom);
+    if (!pane->web) return;
+    ICoreWebView2Settings *settings = NULL;
+    if (SUCCEEDED(ICoreWebView2_get_Settings(pane->web, &settings)) && settings) {
+        ICoreWebView2Settings_put_IsScriptEnabled(settings, g_javascript);
+        ICoreWebView2Settings_Release(settings);
+    }
+}
+
+void seek_web_set_zoom(int64_t percent) {
+    if (percent < 80) percent = 80;
+    if (percent > 150) percent = 150;
+    g_zoom = (double)percent / 100.0;
+    for (int i = 0; i < SEEK_PANE_MAX; i++) apply_view_prefs(&g_panes[i]);
+    apply_view_prefs(&g_peek);
+}
+
+void seek_web_set_javascript(int enabled) {
+    g_javascript = enabled ? TRUE : FALSE;
+    for (int i = 0; i < SEEK_PANE_MAX; i++) apply_view_prefs(&g_panes[i]);
+    apply_view_prefs(&g_peek);
 }
 
 static void load_now(SeekPane *pane, const wchar_t *url) {

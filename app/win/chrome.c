@@ -324,7 +324,7 @@ int seek_accel(int vk) {
     else if (!alt && shift && (key == 't' || key == 'b' || key == 'j' || key == 's' || key == 'n' || key == 'h' || key == 'c' || key == 'v' || key == 'r' || key == '[' || key == ']')) owned = 1;
     else if (!alt && !shift && (key == 't' || key == 'w' || key == 'l' || key == 'r' || key == 'f' || key == 'y' || key == 's' || key == 'd' || key == 'n' || key == ',' || key == '[' || key == ']' || key == 'k' || (key >= '1' && key <= '9'))) owned = 1;
     if (!owned) return 0;
-    if (key == 'l' && !shift && !alt) focus_address();
+    if ((key == 'l' || key == 'k') && !shift && !alt) focus_address();
     else if (key == 'f' && !shift && !alt) show_find();
     else if (key == ',' && !shift && !alt) open_sheet(4);
     else if (key == 'y' && !shift && !alt) open_sheet(3);
@@ -412,6 +412,8 @@ void seek_chrome_create(HWND hwnd) {
     g_ui.sidebar = 1;
     g_ui.shield = 1;
     g_ui.archive = 1;
+    g_ui.zoom = 100;
+    g_ui.javascript = 1;
     seek_copy(&g_ui.appearance, "system");
     seek_copy(&g_ui.engine, "duckduckgo");
     seek_copy(&g_ui.store, "default");
@@ -836,6 +838,8 @@ void seek_chrome_apply(const char *json) {
     g_ui.archive = seek_json_bool(root, "archive_on", 1);
     g_ui.bookmarked = seek_json_bool(root, "bookmarked", 0);
     g_ui.developer = seek_json_bool(root, "developer", 0);
+    g_ui.zoom = (int)seek_json_num(root, "zoom", 100);
+    g_ui.javascript = seek_json_bool(root, "javascript", 1);
     g_ui.selected = seek_json_num(root, "selected", 0);
     g_ui.colour = (int)seek_json_num(root, "colour", 0);
     g_ui.space_index = (int)seek_json_num(root, "space_index", 0);
