@@ -41,7 +41,10 @@ pub fn paused_matches(paused: Vec<str>, host: str) -> bool {
 }
 
 /// WebKit content-rule JSON for the built-in list.
-pub fn builtin_json() -> str {
+pub fn builtin_json() -> str { rules_json(false) }
+
+/// Standard mode blocks third-party trackers. Strict mode also blocks first-party hits.
+pub fn rules_json(strict: bool) -> str {
     let out = "["
     let first = true
     for domain in unwanted() {
@@ -49,7 +52,11 @@ pub fn builtin_json() -> str {
         first = false
         out.push("{\"trigger\":{\"url-filter\":\"")
         out.push(core.json_escape(network_filter(domain)))
-        out.push("\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}")
+        if strict {
+            out.push("\"},\"action\":{\"type\":\"block\"}}")
+        } else {
+            out.push("\",\"load-type\":[\"third-party\"]},\"action\":{\"type\":\"block\"}}")
+        }
     }
     out.push(",{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"css-display-none\",\"selector\":\"")
     out.push(core.json_escape(slots()))

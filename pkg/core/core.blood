@@ -213,16 +213,26 @@ priv fn hex_val(b: u8) -> Option<u64> {
 
 priv fn scalar_n(n: u64) -> Option<str> {
     if n == 0 || n > 0x10FFFF { return .None }
-    if n < 128 {
-        let s = ""
-        // ASCII
-        let bytes: Vec<u8> = [n.to_u8()]
-        match (try std.text.from_utf8(bytes)) {
-            .Ok(t) => .Some(t)
-            .Err(_) => .None
-        }
+    if n >= 0xD800 && n <= 0xDFFF { return .None }
+    let bytes: Vec<u8> = []
+    if n < 0x80 {
+        bytes.push(n.to_u8())
+    } else if n < 0x800 {
+        bytes.push((0xC0 + n / 64).to_u8())
+        bytes.push((0x80 + n % 64).to_u8())
+    } else if n < 0x10000 {
+        bytes.push((0xE0 + n / 4096).to_u8())
+        bytes.push((0x80 + (n / 64) % 64).to_u8())
+        bytes.push((0x80 + n % 64).to_u8())
     } else {
-        .None
+        bytes.push((0xF0 + n / 262144).to_u8())
+        bytes.push((0x80 + (n / 4096) % 64).to_u8())
+        bytes.push((0x80 + (n / 64) % 64).to_u8())
+        bytes.push((0x80 + n % 64).to_u8())
+    }
+    match (try std.text.from_utf8(bytes)) {
+        .Ok(t) => .Some(t)
+        .Err(_) => .None
     }
 }
 
@@ -235,10 +245,30 @@ pub fn json_escape(s: str) -> str {
         else if b == '\n' { out.push("\\n") }
         else if b == '\r' { out.push("\\r") }
         else if b == '\t' { out.push("\\t") }
-        else if s.is_char_boundary(i) {
+        else if b < 32 {
+            out.push("\\u00")
+            out.push(hex_digit(b / 16))
+            out.push(hex_digit(b % 16))
+        } else if s.is_char_boundary(i) {
             let next = next_boundary(s, i)
             out.push(s[i..next].clone())
         }
     }
     out
+}
+
+priv fn hex_digit(n: u8) -> str {
+    if n < 10 {
+        let bytes: Vec<u8> = [('0' + n)]
+        match (try std.text.from_utf8(bytes)) {
+            .Ok(t) => t
+            .Err(_) => "0"
+        }
+    } else {
+        let bytes: Vec<u8> = [('a' + (n - 10))]
+        match (try std.text.from_utf8(bytes)) {
+            .Ok(t) => t
+            .Err(_) => "0"
+        }
+    }
 }

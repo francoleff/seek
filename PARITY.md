@@ -27,7 +27,7 @@ Legend: **ported** = Blood logic + UI path exists; **logic** = Blood model/tests
 | Arc / Chromium / Firefox importers | logic | `migrate.chromium_bookmarks`, `arc_sidebar`, Firefox row helpers, SQLite reader | Chrome Login Data decryption is not ported |
 | Space export | ported | `migrate.export_bundle` / `export_html` | JSON `seek-spaces` and Netscape HTML |
 | Developer Mode bar | ported | `site.developer_on`, inspector + reload-from-origin | On by default for localhost |
-| Settings | logic | `prefs.Settings` JSON | Defaults and shortcut table; settings window is not Search's full prefs UI |
+| Settings | ported | `prefs.Settings` JSON | Appearance, browsing, interface, and privacy controls persist and apply live |
 | Keyboard shortcuts | ported | `prefs.default_shortcuts`, menu key equivalents, keyDown | Custom remapping table exists in prefs |
 
 ## Search modules

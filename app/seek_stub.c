@@ -20,6 +20,8 @@ void seek_forward(int pane) { (void)pane; }
 void seek_reload(int pane, int from_origin) { (void)pane; (void)from_origin; }
 void seek_find(int pane, const char *text) { (void)pane; (void)text; }
 void seek_set_shield(const char *json, int enabled) { (void)json; (void)enabled; }
+void seek_set_zoom(int64_t percent) { (void)percent; }
+void seek_set_javascript(int enabled) { (void)enabled; }
 void seek_apply_css(int pane, const char *css) { (void)pane; (void)css; }
 void seek_set_store(int pane, const char *store_id, int private_mode) {
     (void)pane; (void)store_id; (void)private_mode;
