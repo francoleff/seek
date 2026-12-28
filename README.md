@@ -9,9 +9,9 @@ No bundled Chromium. Small footprint. Native macOS chrome.
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 15+](https://img.shields.io/badge/macOS-15%2B%20(Universal)-black?logo=apple)](https://github.com/francoleff/seek)
 [![Language: Blood](https://img.shields.io/badge/Built%20with-Blood%200.0.25-crimson)](https://github.com/anomalyco/blood)
-[![Tests](https://img.shields.io/badge/Tests-56%20passing-brightgreen)](#testing)
+[![CI](https://github.com/francoleff/seek/actions/workflows/ci.yml/badge.svg)](https://github.com/francoleff/seek/actions/workflows/ci.yml)
 
-[Features](#features) • [Quick Start](#quick-start) • [Keyboard Shortcuts](#keyboard-shortcuts) • [Architecture](#architecture) • [Contributing](#contributing)
+[Features](#features) • [Quick Start](#quick-start) • [Keyboard Shortcuts](#keyboard-shortcuts) • [Architecture](#architecture) • [Contributing](#contributing) • [Security](SECURITY.md)
 
 </div>
 
@@ -144,12 +144,14 @@ See [PARITY.md](PARITY.md) for the full Search-to-Seek feature map.
 
 ## Contributing
 
-Contributions, bug reports, and pull requests are welcome!
+Contributions, bug reports, and pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for Blood setup, tests, builds, and pull request guidelines.
 
 1. Fork the repository and create a branch from `main`.
 2. Make your changes and add/update tests where appropriate.
 3. Run `./build.sh` (or `blood check && blood test`) to verify.
 4. Open a pull request.
+
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License & Attribution
 
