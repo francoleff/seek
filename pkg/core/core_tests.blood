@@ -31,3 +31,22 @@ test "entity decoding reads named and decimal forms" {
     assert decode_entities("A &amp; B") == "A & B"
     assert decode_entities("&#65;") == "A"
 }
+
+test "entity decoding writes non-ASCII numeric scalars" {
+    let cafe = decode_entities("caf&#233;")
+    assert cafe.len() == 5
+    assert cafe.byte(3) == 0xC3
+    assert cafe.byte(4) == 0xA9
+    let dash = decode_entities("&#x2014;")
+    assert dash.len() == 3
+    assert dash.byte(0) == 0xE2
+    assert dash.byte(1) == 0x80
+    assert dash.byte(2) == 0x94
+}
+
+test "json escape quotes control characters" {
+    let bytes: Vec<u8> = ['a', 1, 'b']
+    let .Ok(raw) = try std.text.from_utf8(bytes) else { assert false }
+    let escaped = json_escape(raw)
+    assert escaped == "a\\u0001b"
+}
