@@ -38,7 +38,7 @@ Package {
                 "win/platform.c",
                 "vendor/sqlite/sqlite3.c",
             ]
-            include_dirs: ["win", "vendor/sqlite"]
+            include_dirs: ["win", "vendor/sqlite", "vendor/webview2/build/native/include"]
             c_flags: [
                 "-std=c11",
                 "-DWIN32_LEAN_AND_MEAN",
