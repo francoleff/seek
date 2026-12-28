@@ -67,6 +67,17 @@ open build/Seek.app
 
 `build.sh` locks packages, runs `blood check` and `blood test`, compiles `build/Seek.app`, and copies the app icon and `Info.plist`.
 
+### Opening the Unsigned App
+
+Seek is an unsigned open-source app. macOS shows a warning the first time you open it. Bypass the warning with either option:
+
+1. Open **System Settings > Privacy & Security** and click **Open Anyway**.
+2. Run this command in Terminal:
+
+```sh
+xattr -cr /Applications/Seek.app
+```
+
 ### Smoke Launch
 
 Launch the window briefly and exit cleanly:
