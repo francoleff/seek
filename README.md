@@ -2,14 +2,15 @@
 
 # Seek
 
-**A fast, native macOS browser written in [Blood](https://github.com/anomalyco/blood) with a `WKWebView` AppKit shim.**
+**A fast, native browser written in [Blood](https://github.com/anomalyco/blood).** macOS uses a `WKWebView` AppKit shim. Windows uses Win32 and the system WebView2 runtime.
 
-No bundled Chromium. Small footprint. Native macOS chrome.
+No bundled Chromium. Small footprint. Native chrome on each platform.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 15+](https://img.shields.io/badge/macOS-15%2B%20(Universal)-black?logo=apple)](https://github.com/francoleff/seek)
+[![Platform: Windows](https://img.shields.io/badge/Windows-x64%20WebView2-0078D6?logo=windows)](https://github.com/francoleff/seek)
 [![Language: Blood](https://img.shields.io/badge/Built%20with-Blood%200.0.25-crimson)](https://github.com/anomalyco/blood)
-[![Tests](https://img.shields.io/badge/Tests-56%20passing-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-61%20passing-brightgreen)](#testing)
 
 [Features](#features) • [Quick Start](#quick-start) • [Keyboard Shortcuts](#keyboard-shortcuts) • [Architecture](#architecture) • [Contributing](#contributing)
 
@@ -19,7 +20,7 @@ No bundled Chromium. Small footprint. Native macOS chrome.
 
 ## Overview
 
-Seek is a Blood rewrite of [Search Browser](https://github.com/driceroland/Search) (MIT). **Blood** owns the browser state, persistence, importers, content-blocking rules, and settings; pages render in the system `WKWebView` through a lightweight Objective-C AppKit shim (`app/seek.m`).
+Seek is a Blood rewrite of [Search Browser](https://github.com/driceroland/Search) (MIT). **Blood** owns the browser state, persistence, importers, content-blocking rules, and settings. Pages render in the system web view: `WKWebView` through `app/seek.m` on macOS, and WebView2 through `app/win/` on Windows.
 
 > **Note:** The product name **Search** and its icon belong to Office Commun. This port is named **Seek**.
 
@@ -49,9 +50,9 @@ Seek is a Blood rewrite of [Search Browser](https://github.com/driceroland/Searc
 
 ### Platform Support
 
-- **macOS 15+ (Apple Silicon and Intel):** Full native Universal app.
+- **macOS 15+ (Apple Silicon and Intel):** Full native Universal app (`./build.sh`).
+- **Windows 10/11 x64:** Native Win32 app using the Evergreen WebView2 runtime (`./build.ps1`). Shortcuts use `Ctrl` in place of `⌘`.
 - **Linux:** Not yet supported (only a non-GUI compile stub exists in `app/seek_stub.c`).
-- **Windows:** Not yet supported (no native WebView2/Win32 shim exists yet).
 
 ### Install Blood
 
@@ -72,6 +73,34 @@ open build/Seek.app
 ```
 
 `build.sh` locks packages, runs `blood check` and `blood test`, compiles `build/Seek.app`, and copies the app icon and `Info.plist`.
+
+### Windows
+
+Requirements:
+
+- Windows 10 or 11, 64-bit
+- [Blood](https://github.com/anomalyco/blood) `0.0.25` on `PATH`
+- The Windows SDK (the same one Visual Studio or the Build Tools install)
+- The [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). `build.ps1` installs it when it is missing.
+- PowerShell 5.1 or later
+
+```powershell
+git clone https://github.com/francoleff/seek.git
+cd seek
+.\build.ps1
+.\build\Seek.exe
+```
+
+`build.ps1` downloads the SQLite amalgamation and the WebView2 loader into `app/vendor/` (gitignored), runs `blood check` and `blood test`, and builds `build/Seek.exe` for `x86_64-pc-windows-msvc`. Blood embeds `app/seek.ico` and the version resource from `app/package.blood`. `WebView2Loader.dll` is copied next to `Seek.exe`; the browser engine itself stays in the system WebView2 runtime.
+
+User data is stored in `%APPDATA%\Seek`. Chrome and Edge imports read `%LOCALAPPDATA%\Google\Chrome\User Data` and `%LOCALAPPDATA%\Microsoft\Edge\User Data`. Set `SEEK_HOME` to isolate a run.
+
+Smoke launch:
+
+```powershell
+$env:SEEK_SMOKE = "1"
+.\build\Seek.exe
+```
 
 ### Opening the Unsigned App
 
@@ -94,20 +123,22 @@ SEEK_SMOKE=1 ./build/Seek.app/Contents/MacOS/Seek
 
 ## Keyboard Shortcuts
 
-| Shortcut | Action |
-|---|---|
-| `⌘L` | Focus address / search bar |
-| `⌘T` / `⌘W` | New tab / Close tab |
-| `⇧⌘T` | Reopen closed tab |
-| `⌘R` / `⇧⌘R` | Reload / Reload from origin |
-| `⌘F` | Find in page |
-| `⌥⌘N` | Split View |
-| `⇧⌘S` / `⌘S` | Toggle layout / Toggle sidebar |
-| `⇧⌘B` | Bookmark / unbookmark current page |
-| `⌘Y` | Open History popover |
-| `⇧⌘J` | Open Downloads popover |
-| `⌘,` | Open Settings popover |
-| `Esc` | Dismiss Peek, Find bar, or active popover |
+On Windows the primary modifier is `Ctrl` and `⌥` is `Alt`. The same bindings are stored either way; only the label changes.
+
+| Action | macOS | Windows |
+|---|---|---|
+| Focus address / search bar | `⌘L` | `Ctrl+L` |
+| New tab / Close tab | `⌘T` / `⌘W` | `Ctrl+T` / `Ctrl+W` |
+| Reopen closed tab | `⇧⌘T` | `Ctrl+Shift+T` |
+| Reload / Reload from origin | `⌘R` / `⇧⌘R` | `Ctrl+R` / `Ctrl+Shift+R` |
+| Find in page | `⌘F` | `Ctrl+F` |
+| Split View | `⌥⌘N` | `Ctrl+Alt+N` |
+| Toggle layout / Toggle sidebar | `⇧⌘S` / `⌘S` | `Ctrl+Shift+S` / `Ctrl+S` |
+| Bookmark / unbookmark current page | `⇧⌘B` | `Ctrl+Shift+B` |
+| Open History popover | `⌘Y` | `Ctrl+Y` |
+| Open Downloads popover | `⇧⌘J` | `Ctrl+Shift+J` |
+| Open Settings popover | `⌘,` | `Ctrl+,` |
+| Dismiss Peek, Find bar, or active popover | `Esc` | `Esc` |
 
 ## Architecture
 
@@ -117,6 +148,8 @@ SEEK_SMOKE=1 ./build/Seek.app/Contents/MacOS/Seek
 | `app/render.blood` | Window state JSON snapshot for the AppKit shim |
 | `app/persist.blood` | JSON persistence under Application Support |
 | `app/seek.h` / `app/seek.m` | AppKit + WebKit shim (`WKWebView`, `WKContentRuleList`, data stores, downloads, Keychain, SQLite) |
+| `app/win/` | Win32 + WebView2 shim (window, profiles, downloads, request blocking, Credential Manager, SQLite) |
+| `build.ps1` | Windows build for `x86_64-pc-windows-msvc` |
 | `pkg/core` | Hosts, site keys, entity & JSON helpers |
 | `pkg/address` | Address vs. search resolution and search engines |
 | `pkg/session` | Tabs, pins, groups, spaces, profiles, split view, peek, auto-archive |
@@ -125,11 +158,12 @@ SEEK_SMOKE=1 ./build/Seek.app/Contents/MacOS/Seek
 | `pkg/shield` | Built-in ad/tracker content-blocking rules |
 | `pkg/site` | Per-site CSS, hide rules, developer mode |
 | `pkg/migrate` | Arc / Chromium / Firefox importers and space export |
-| `pkg/vault` | Password metadata (secrets stored in macOS Keychain) |
+| `pkg/vault` | Password metadata (secrets stored in macOS Keychain or Windows Credential Manager) |
 | `pkg/prefs` | Settings, appearance, search engine, keyboard shortcuts |
-| `native/` | `Info.plist`, icon generator, and `AppIcon.icns` |
+| `native/` | `Info.plist`, macOS icon generator, Windows icon generator, and `AppIcon.icns` |
+| `app/seek.ico` | Icon and version art embedded in `Seek.exe` |
 
-User data is stored in `~/Library/Application Support/Seek/`. Set `SEEK_HOME` to isolate a run.
+User data is stored in `~/Library/Application Support/Seek/` on macOS and `%APPDATA%\Seek` on Windows. Set `SEEK_HOME` to isolate a run.
 
 ## Testing
 
@@ -148,7 +182,7 @@ Contributions, bug reports, and pull requests are welcome!
 
 1. Fork the repository and create a branch from `main`.
 2. Make your changes and add/update tests where appropriate.
-3. Run `./build.sh` (or `blood check && blood test`) to verify.
+3. Run `./build.sh` on macOS, `.\build.ps1` on Windows, or `blood check && blood test` to verify.
 4. Open a pull request.
 
 ## License & Attribution

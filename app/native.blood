@@ -1,4 +1,4 @@
-/// C ABI of the WebKit/AppKit shim.
+/// C ABI of the native UI shim (AppKit/WebKit on macOS, Win32/WebView2 on Windows).
 namespace app
 
 pub extern service Native {

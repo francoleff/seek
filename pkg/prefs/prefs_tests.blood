@@ -15,5 +15,18 @@ test "settings round-trip through JSON" {
 }
 
 test "shortcut display uses mac modifiers" {
-    assert display(Combo { key: "t", shift: true }) == "⇧⌘t"
+    assert display_mac(Combo { key: "t", shift: true }) == "⇧⌘t"
+    if !std.os.windows() {
+        assert display(Combo { key: "t", shift: true }) == "⇧⌘t"
+    }
+}
+
+test "windows shortcut display uses ctrl" {
+    assert display_windows(Combo { key: "t" }) == "Ctrl+t"
+    assert display_windows(Combo { key: "t", shift: true }) == "Ctrl+Shift+t"
+    assert display_windows(Combo { key: "n", option: true }) == "Ctrl+Alt+n"
+    assert display_windows(Combo { key: ",", command: true }) == "Ctrl+,"
+    if std.os.windows() {
+        assert display(Combo { key: "l" }) == "Ctrl+l"
+    }
 }
