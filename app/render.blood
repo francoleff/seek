@@ -24,7 +24,11 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
     })
     out.push("\",\"shield\":")
     out.push(if disk.prefs.shield { "true" } else { "false" })
-    out.push(",\"store\":\"")
+    out.push(",\"archive_on\":")
+    out.push(if disk.prefs.archive_on { "true" } else { "false" })
+    out.push(",\"engine\":\"")
+    out.push(core.json_escape(prefs.engine_name(disk.prefs.engine)))
+    out.push("\",\"store\":\"")
     out.push(core.json_escape(session.space_store(disk.session, win.space)))
     out.push("\",\"selected\":")
     std.text.push_u64(mut out, win.selected)
@@ -37,7 +41,13 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
     out.push(core.json_escape(tab.url))
     out.push("\",\"title\":\"")
     out.push(core.json_escape(if tab.title.is_empty() { "Seek" } else { tab.title.clone() }))
-    out.push("\",\"css\":\"")
+    out.push("\",\"bookmarked\":")
+    let is_bm = false
+    for b in disk.library.bookmarks {
+        if b.url == tab.url { is_bm = true }
+    }
+    out.push(if is_bm { "true" } else { "false" })
+    out.push(",\"css\":\"")
     out.push(core.json_escape(site.inject_css(disk.site, tab.url, disk.prefs.site_css, disk.prefs.hide_elements)))
     out.push("\",\"developer\":")
     out.push(if site.developer_on(disk.site, tab.url) { "true" } else { "false" })
@@ -144,7 +154,7 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
     first = true
     let shown: u64 = 0
     let di = disk.library.downloads.len()
-    while di > 0 && shown < 8 {
+    while di > 0 && shown < 16 {
         di -= 1
         match disk.library.downloads.get_cloned(di) {
             .Some(d) => {
@@ -154,6 +164,49 @@ priv fn snapshot_window(disk: Disk, win: session.Window) -> str {
                 out.push(core.json_escape(d.filename))
                 out.push("\",\"path\":\"")
                 out.push(core.json_escape(d.path))
+                out.push("\"}")
+                shown += 1
+            }
+            .None => {}
+        }
+    }
+    out.push("],\"bookmarks\":[")
+    first = true
+    shown = 0
+    let bi = disk.library.bookmarks.len()
+    while bi > 0 && shown < 24 {
+        bi -= 1
+        match disk.library.bookmarks.get_cloned(bi) {
+            .Some(b) => {
+                if !first { out.push(",") }
+                first = false
+                out.push("{\"id\":")
+                std.text.push_u64(mut out, b.id)
+                out.push(",\"title\":\"")
+                out.push(core.json_escape(if b.title.is_empty() { b.url.clone() } else { b.title.clone() }))
+                out.push("\",\"url\":\"")
+                out.push(core.json_escape(b.url))
+                out.push("\"}")
+                shown += 1
+            }
+            .None => {}
+        }
+    }
+    out.push("],\"history\":[")
+    first = true
+    shown = 0
+    let hi = disk.library.history.len()
+    while hi > 0 && shown < 30 {
+        hi -= 1
+        match disk.library.history.get_cloned(hi) {
+            .Some(h) => {
+                if h.profile != win.profile { continue }
+                if !first { out.push(",") }
+                first = false
+                out.push("{\"title\":\"")
+                out.push(core.json_escape(if h.title.is_empty() { h.url.clone() } else { h.title.clone() }))
+                out.push("\",\"url\":\"")
+                out.push(core.json_escape(h.url))
                 out.push("\"}")
                 shown += 1
             }

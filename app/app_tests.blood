@@ -51,3 +51,42 @@ test "persist files round-trip through an in-memory disk" {
         assert back_session.windows.len() == 1
     }
 }
+
+test "snapshot includes bookmarks, history, engine, and bookmarked flag" {
+    let disk = Disk {
+        root: "/tmp/seek-test",
+        session: session.fresh(1),
+        library: library.empty(),
+        prefs: prefs.defaults(),
+        site: site.empty(),
+        vault: vault.empty(),
+    }
+    go(mut disk, "https://example.com", 2)
+    let _ = library.add_bookmark(mut disk.library, "Example", "https://example.com", "", 3)
+    let json = snapshot(disk)
+    assert json.contains("\"bookmarked\":true")
+    assert json.contains("\"engine\":\"duckduckgo\"")
+    assert json.contains("\"archive_on\":true")
+    assert json.contains("\"bookmarks\":[")
+    assert json.contains("\"history\":[")
+    assert json.contains("https://example.com")
+}
+
+test "apply_setting updates appearance, engine, and archive flags" {
+    provide { std.mem.Arena, Native } {
+        let disk = Disk {
+            root: "/tmp/seek-test",
+            session: session.fresh(1),
+            library: library.empty(),
+            prefs: prefs.defaults(),
+            site: site.empty(),
+            vault: vault.empty(),
+        }
+        apply_setting(mut disk, "appearance", 2)
+        assert disk.prefs.appearance is .Dark
+        apply_setting(mut disk, "engine", 1)
+        assert disk.prefs.engine is .Google
+        apply_setting(mut disk, "archive", 0)
+        assert !disk.prefs.archive_on
+    }
+}

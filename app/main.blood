@@ -80,9 +80,40 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
         match session.current(disk.session) {
             .Some(win) => {
                 match session.selected_tab(win) {
-                    .Some(tab) => { let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now) }
+                    .Some(tab) => {
+                        if flag == 1 {
+                            let removed = false
+                            let existing_id: u64 = 0
+                            for b in disk.library.bookmarks {
+                                if b.url == tab.url {
+                                    existing_id = b.id
+                                    removed = true
+                                }
+                            }
+                            if removed {
+                                library.remove_bookmark(mut disk.library, existing_id)
+                            } else {
+                                let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now)
+                            }
+                        } else {
+                            let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now)
+                        }
+                    }
                     .None => {}
                 }
+            }
+            .None => {}
+        }
+    }
+    else if kind == 15 {
+        apply_setting(mut disk, text, flag)
+    }
+    else if kind == 16 {
+        match session.current(disk.session) {
+            .Some(win) => {
+                let name = if title.is_empty() { "download" } else { title.clone() }
+                let did = library.start_download(mut disk.library, text, name, win.profile)
+                library.finish_download(mut disk.library, did, text, true)
             }
             .None => {}
         }
@@ -104,6 +135,38 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
     else if kind == 27 { Native.inspector(0) }
     else if kind == 28 { let _ = session.keep_peek(mut disk.session, now) }
     else if kind == 29 { let _ = session.reopen_closed(mut disk.session, now) }
+    else if kind == 30 { session.close_peek(mut disk.session) }
+    else if kind == 31 { session.separate_split(mut disk.session) }
+    else if kind == 32 {
+        let name = if text.is_empty() { "Space" } else { text.clone() }
+        let colour = if flag >= 0 { flag.to_u64() } else { 0 }
+        let sid = session.add_space(mut disk.session, name, colour, .None, true)
+        session.switch_space(mut disk.session, sid, now)
+    }
+    else if kind == 33 {
+        if id > 0 { library.remove_bookmark(mut disk.library, id.to_u64()) }
+    }
+}
+
+pub fn apply_setting(mut disk: Disk, key: str, flag: i32) needs { Native, std.mem.Arena } {
+    if key == "appearance" {
+        disk.prefs.appearance = if flag == 1 { .Light } else if flag == 2 { .Dark } else { .System }
+    } else if key == "engine" {
+        disk.prefs.engine = if flag == 0 { .Duckduckgo }
+            else if flag == 1 { .Google }
+            else if flag == 2 { .Brave }
+            else if flag == 3 { .Kagi }
+            else if flag == 4 { .Startpage }
+            else if flag == 5 { .Ecosia }
+            else if flag == 6 { .Bing }
+            else if flag == 7 { .Qwant }
+            else { .Duckduckgo }
+    } else if key == "shield" {
+        disk.prefs.shield = flag != 0
+        Native.set_shield(cstr(shield.builtin_json()) ?? c"[]", if disk.prefs.shield { 1 } else { 0 })
+    } else if key == "archive" {
+        disk.prefs.archive_on = flag != 0
+    }
 }
 
 priv fn shortcut(mut disk: Disk, key: str, flag: i32, now: u64) needs { Native, std.mem.Arena } {
@@ -148,11 +211,9 @@ priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Aren
             .None => {}
         }
     }
-    else if cmd == "history" {
-        let hits = library.search_history(disk.library, "", 1)
-        if !hits.is_empty() { go(mut disk, hits[0].url, now) }
-    }
+    else if cmd == "history" { }
     else if cmd == "address" { }
+    else if cmd == "find" { }
     else if cmd == "downloads" { }
     else if cmd == "settings" { }
     else if cmd == "prev_tab" { session.cycle_tab(mut disk.session, 0 - 1, now) }

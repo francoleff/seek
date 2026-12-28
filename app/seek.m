@@ -69,6 +69,10 @@ static NSColor *seek_hover(NSView *view) {
 static NSColor *seek_hairline(NSView *view) {
     return seek_dark(view) ? [NSColor colorWithWhite:1 alpha:0.10] : [NSColor colorWithWhite:0 alpha:0.09];
 }
+static NSColor *seek_amber(void) {
+    return [NSColor colorWithSRGBRed:0.96 green:0.65 blue:0.14 alpha:1.0];
+}
+static void *kSeekKVO = &kSeekKVO;
 
 static NSColor *hex_color(NSString *hex) {
     if (hex.length < 7 || ![hex hasPrefix:@"#"]) return nil;
@@ -141,18 +145,83 @@ static NSImage *image_from_data(NSData *data) {
     return img;
 }
 
-static NSString *blank_page(BOOL dark) {
-    NSString *ink = dark ? @"#ededed" : @"#171717";
-    NSString *muted = dark ? @"#9a9a9a" : @"#737373";
-    NSString *bg = dark ? @"#1c1c1c" : @"#ffffff";
+static NSString *html_escape(NSString *s) {
+    if (!s.length) return @"";
+    NSString *out = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+    out = [out stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+    out = [out stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+    out = [out stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
+    return out;
+}
+
+static NSString *blank_page(BOOL dark, NSArray<NSDictionary *> *bookmarks, NSString *spaceName, NSInteger colour) {
+    NSString *ink = dark ? @"#f0f0f2" : @"#161618";
+    NSString *muted = dark ? @"#8e8e93" : @"#6e6e73";
+    NSString *bg = dark ? @"#18181a" : @"#fafafb";
+    NSString *card = dark ? @"rgba(255,255,255,0.05)" : @"rgba(0,0,0,0.03)";
+    NSString *border = dark ? @"rgba(255,255,255,0.10)" : @"rgba(0,0,0,0.08)";
+    NSString *hover = dark ? @"rgba(255,255,255,0.09)" : @"rgba(0,0,0,0.06)";
+    NSColor *c = space_colour(colour, dark);
+    NSString *glow = [NSString stringWithFormat:@"rgba(%d,%d,%d,%@)",
+        (int)round(c.redComponent * 255),
+        (int)round(c.greenComponent * 255),
+        (int)round(c.blueComponent * 255),
+        dark ? @"0.18" : @"0.14"];
+
+    NSMutableString *bmHtml = [NSMutableString string];
+    NSInteger shown = 0;
+    for (NSDictionary *b in bookmarks) {
+        if (shown >= 6) break;
+        NSString *url = b[@"url"] ?: @"";
+        if (!url.length || [url isEqualToString:@"about:blank"]) continue;
+        NSString *title = b[@"title"] ?: host_of(url);
+        NSString *host = host_of(url);
+        NSString *letter = monogram(title, url);
+        [bmHtml appendFormat:
+            @"<a class='tile' href='%@'><span class='badge'>%@</span><span class='lbl'>%@</span></a>",
+            html_escape(url), html_escape(letter), html_escape(title.length ? title : host)];
+        shown++;
+    }
+    NSString *bmSection = bmHtml.length
+        ? [NSString stringWithFormat:@"<section class='tiles'>%@</section>", bmHtml]
+        : @"";
+    NSString *spaceBadge = spaceName.length
+        ? [NSString stringWithFormat:@"<div class='space'><span class='dot'></span>%@</div>", html_escape(spaceName)]
+        : @"";
+
     return [NSString stringWithFormat:
         @"<!doctype html><html><head><meta charset='utf-8'><style>"
-        "html,body{height:100%%;margin:0;background:%@;color:%@;font:15px -apple-system,BlinkMacSystemFont,sans-serif;}"
-        "main{height:100%%;display:flex;align-items:center;justify-content:center;}"
-        "div{text-align:center} h1{font-size:22px;font-weight:560;letter-spacing:-0.03em;margin:0 0 8px}"
-        "p{margin:0;color:%@;font-size:13px}"
-        "</style></head><body><main><div><h1>Seek</h1><p>Search or enter an address</p></div></main></body></html>",
-        bg, ink, muted];
+        "*{box-sizing:border-box}"
+        "html,body{height:100%%;margin:0;background:%@;color:%@;font:14px -apple-system,BlinkMacSystemFont,sans-serif;overflow:hidden}"
+        "body{background-image:radial-gradient(ellipse 65%% 45%% at 50%% 20%%,%@,transparent 72%%)}"
+        "main{height:100%%;display:flex;align-items:center;justify-content:center;padding:32px}"
+        ".wrap{max-width:560px;width:100%%;text-align:center}"
+        ".space{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:%@;border:1px solid %@;font-size:11.5px;color:%@;margin-bottom:18px}"
+        ".dot{width:7px;height:7px;border-radius:50%%;background:rgb(%d,%d,%d)}"
+        "h1{font-size:32px;font-weight:600;letter-spacing:-0.035em;margin:0 0 8px}"
+        ".sub{margin:0 0 28px;color:%@;font-size:14px}"
+        ".tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:0 auto 28px}"
+        ".tile{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:11px;background:%@;border:1px solid %@;color:%@;text-decoration:none;transition:background .15s}"
+        ".tile:hover{background:%@}"
+        ".badge{width:24px;height:24px;border-radius:7px;background:%@;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex-shrink:0}"
+        ".lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;text-align:left}"
+        ".hints{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}"
+        ".hint{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;background:%@;border:1px solid %@;color:%@;font-size:11.5px}"
+        "kbd{font:11px -apple-system,sans-serif;font-weight:600;color:%@}"
+        "</style></head><body><main><div class='wrap'>%@<h1>Seek</h1>"
+        "<p class='sub'>Press <kbd>⌘L</kbd> to search or enter an address</p>%@"
+        "<div class='hints'>"
+        "<span class='hint'><kbd>⌘T</kbd> New Tab</span>"
+        "<span class='hint'><kbd>⌘F</kbd> Find</span>"
+        "<span class='hint'><kbd>⌥⌘N</kbd> Split View</span>"
+        "<span class='hint'><kbd>⇧⌘S</kbd> Layout</span>"
+        "</div></div></main></body></html>",
+        bg, ink, glow,
+        card, border, muted,
+        (int)round(c.redComponent * 255), (int)round(c.greenComponent * 255), (int)round(c.blueComponent * 255),
+        muted, card, border, ink, hover, hover,
+        card, border, muted, ink,
+        spaceBadge, bmSection];
 }
 
 @interface SeekPane : NSObject <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
@@ -176,10 +245,18 @@ static NSString *blank_page(BOOL dark) {
 @end
 
 @interface SeekAddressPill : NSView <NSTextFieldDelegate>
+@property (strong) NSImageView *leadIcon;
 @property (strong) NSTextField *field;
+@property (strong) NSButton *starBtn;
+@property (strong) NSView *progressBar;
 @property (weak) SeekApp *app;
 @property BOOL focused;
+@property BOOL bookmarked;
+@property BOOL secure;
+@property BOOL hasURL;
+@property double progress;
 - (void)paint;
+- (void)updateProgress:(double)p;
 @end
 
 @interface SeekTabRow : NSView
@@ -189,6 +266,7 @@ static NSString *blank_page(BOOL dark) {
 @property BOOL selected;
 @property BOOL hovering;
 @property BOOL pinned;
+@property BOOL horizontal;
 @property (weak) SeekApp *app;
 @property (strong) NSImage *favicon;
 @end
@@ -208,8 +286,10 @@ static NSString *blank_page(BOOL dark) {
 @property BOOL selected;
 @property BOOL hovering;
 @property NSInteger index;
+@property NSInteger colour;
 @property (weak) SeekApp *app;
 @property BOOL profile;
+@property BOOL addSpace;
 @end
 
 @interface SeekApp : NSObject <NSWindowDelegate, NSTextFieldDelegate>
@@ -220,6 +300,9 @@ static NSString *blank_page(BOOL dark) {
 @property (strong) NSView *topbar;
 @property (strong) NSView *stage;
 @property (strong) NSView *card;
+@property (strong) NSView *splitDivV;
+@property (strong) NSView *splitDivH;
+@property (strong) NSView *sideDivider;
 @property (strong) SeekAddressPill *addressPill;
 @property (strong) NSScrollView *tabScroll;
 @property (strong) SeekFlipped *tabDoc;
@@ -231,17 +314,28 @@ static NSString *blank_page(BOOL dark) {
 @property (strong) SeekIconButton *foldBtn;
 @property (strong) SeekIconButton *plusBtn;
 @property (strong) SeekIconButton *splitBtn;
+@property (strong) SeekIconButton *bmBtn;
+@property (strong) SeekIconButton *histBtn;
 @property (strong) SeekIconButton *downBtn;
 @property (strong) SeekIconButton *devBtn;
-@property (strong) NSView *devBar;
+@property (strong) SeekIconButton *gearBtn;
+@property (strong) NSVisualEffectView *devBar;
+@property (strong) NSVisualEffectView *findBar;
+@property (strong) NSTextField *findField;
 @property (strong) NSView *peekHost;
+@property (strong) NSView *peekBar;
+@property (strong) NSTextField *peekLabel;
 @property (strong) WKWebView *peekWeb;
-@property (strong) NSView *sheet;
+@property (strong) NSVisualEffectView *sheet;
+@property (copy) NSString *sheetMode;
 @property (strong) NSMutableArray<SeekPane *> *panes;
+@property NSInteger activePaneCount;
 @property (strong) NSMutableArray<NSDictionary *> *tabRows;
 @property (strong) NSMutableArray<NSDictionary *> *spaceRows;
 @property (strong) NSMutableArray<NSDictionary *> *profileRows;
 @property (strong) NSMutableArray<NSDictionary *> *downloadRows;
+@property (strong) NSMutableArray<NSDictionary *> *bookmarkRows;
+@property (strong) NSMutableArray<NSDictionary *> *historyRows;
 @property (strong) NSMutableArray<SeekTabRow *> *rowViews;
 @property (strong) NSMutableArray<SeekPinTile *> *pinViews;
 @property (strong) NSMutableDictionary<NSString *, id> *favicons;
@@ -250,10 +344,15 @@ static NSString *blank_page(BOOL dark) {
 @property BOOL sidebarLayout;
 @property BOOL sidebarFolded;
 @property BOOL shieldOn;
+@property BOOL archiveOn;
 @property BOOL developerOn;
+@property BOOL devBarOpen;
+@property BOOL bookmarked;
+@property (copy) NSString *engineName;
 @property int64_t selectedId;
 @property NSInteger spaceIndex;
 @property NSInteger colour;
+@property (copy) NSString *currentURL;
 @property (copy) NSString *gradStart;
 @property (copy) NSString *gradEnd;
 @property (copy) NSString *pendingCSS;
@@ -262,8 +361,17 @@ static NSString *blank_page(BOOL dark) {
 - (void)rebuildChrome;
 - (void)pickTab:(int64_t)tid;
 - (void)closeTab:(int64_t)tid;
+- (void)pinTab:(int64_t)tid;
+- (void)duplicateURL:(NSString *)url;
 - (void)pickSpace:(NSInteger)index;
+- (void)promptNewSpace;
 - (void)focusAddress;
+- (void)showFind;
+- (void)hideOverlays;
+- (void)toggleSheet:(NSString *)mode;
+- (void)openSheet:(NSString *)mode;
+- (void)navigateTo:(NSString *)url;
+- (void)updateNavState;
 - (NSImage *)faviconFor:(NSString *)url;
 - (void)fetchIcon:(NSString *)iconURL;
 - (void)loadPane:(SeekPane *)p url:(NSString *)url;
@@ -315,6 +423,12 @@ static SeekApp *g_app;
     self.layer.cornerRadius = 10;
     self.layer.cornerCurve = kCACornerCurveContinuous;
     self.layer.borderWidth = 1;
+    self.layer.masksToBounds = YES;
+
+    _leadIcon = [[NSImageView alloc] initWithFrame:NSZeroRect];
+    _leadIcon.imageScaling = NSImageScaleProportionallyDown;
+    [self addSubview:_leadIcon];
+
     _field = [[NSTextField alloc] initWithFrame:NSZeroRect];
     _field.bezeled = NO;
     _field.bordered = NO;
@@ -327,18 +441,60 @@ static SeekApp *g_app;
     _field.delegate = self;
     _field.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addSubview:_field];
+
+    _starBtn = [[NSButton alloc] initWithFrame:NSZeroRect];
+    _starBtn.bordered = NO;
+    _starBtn.imagePosition = NSImageOnly;
+    [_starBtn setButtonType:NSButtonTypeMomentaryChange];
+    _starBtn.target = self;
+    _starBtn.action = @selector(toggleBookmark:);
+    _starBtn.toolTip = @"Bookmark This Page (⇧⌘B)";
+    [self addSubview:_starBtn];
+
+    _progressBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    _progressBar.wantsLayer = YES;
+    _progressBar.hidden = YES;
+    [self addSubview:_progressBar];
     return self;
+}
+- (void)toggleBookmark:(id)sender {
+    if (self.hasURL) set_event(SEEK_BOOKMARK, 0, 1, @"", @"");
 }
 - (void)layout {
     [super layout];
-    self.field.frame = NSMakeRect(10, 6, MAX(0, self.bounds.size.width - 20), 20);
+    CGFloat w = self.bounds.size.width;
+    CGFloat h = self.bounds.size.height;
+    self.leadIcon.frame = NSMakeRect(9, (h - 13) / 2, 13, 13);
+    BOOL showStar = self.hasURL && w > 120;
+    self.starBtn.hidden = !showStar;
+    self.starBtn.frame = NSMakeRect(w - 26, (h - 20) / 2, 20, 20);
+    CGFloat rightPad = showStar ? 30 : 10;
+    self.field.frame = NSMakeRect(27, 6, MAX(0, w - 27 - rightPad), 20);
+    [self updateProgress:self.progress];
     [self paint];
+}
+- (void)updateProgress:(double)p {
+    self.progress = p;
+    BOOL show = (p > 0.01 && p < 0.99);
+    self.progressBar.hidden = !show;
+    if (show) {
+        self.progressBar.frame = NSMakeRect(0, 0, MAX(4, self.bounds.size.width * p), 2);
+        self.progressBar.layer.backgroundColor = [NSColor controlAccentColor].CGColor;
+    }
 }
 - (void)paint {
     BOOL dark = seek_dark(self);
     self.layer.backgroundColor = (dark ? [NSColor colorWithWhite:1 alpha:0.08] : [NSColor colorWithWhite:0 alpha:0.045]).CGColor;
-    self.layer.borderColor = (self.focused ? [NSColor colorWithWhite:dark ? 1 : 0 alpha:0.22] : seek_hairline(self)).CGColor;
+    self.layer.borderColor = (self.focused
+        ? [[NSColor controlAccentColor] colorWithAlphaComponent:0.65]
+        : seek_hairline(self)).CGColor;
+    self.layer.borderWidth = self.focused ? 1.5 : 1.0;
     self.field.textColor = seek_ink(self);
+    NSString *iconName = !self.hasURL ? @"magnifyingglass" : (self.secure ? @"lock.fill" : @"globe");
+    self.leadIcon.image = symbol(iconName, 10.5);
+    self.leadIcon.contentTintColor = self.secure ? (dark ? [NSColor colorWithWhite:0.78 alpha:1] : [NSColor colorWithWhite:0.35 alpha:1]) : seek_muted(self);
+    self.starBtn.image = symbol(self.bookmarked ? @"star.fill" : @"star", 11.5);
+    self.starBtn.contentTintColor = self.bookmarked ? seek_amber() : seek_muted(self);
 }
 - (void)controlTextDidBeginEditing:(NSNotification *)obj { self.focused = YES; [self paint]; }
 - (void)controlTextDidEndEditing:(NSNotification *)obj {
@@ -350,6 +506,10 @@ static SeekApp *g_app;
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector {
     if (commandSelector == @selector(insertNewline:)) {
         set_event(SEEK_ADDRESS, 0, 0, self.field.stringValue, @"");
+        [self.window makeFirstResponder:nil];
+        return YES;
+    }
+    if (commandSelector == @selector(cancelOperation:)) {
         [self.window makeFirstResponder:nil];
         return YES;
     }
@@ -390,15 +550,47 @@ static void draw_favicon(NSImage *img, NSRect mark) {
     }
     [self.app pickTab:self.tabId];
 }
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSMenu *menu = [NSMenu new];
+    NSMenuItem *pinItem = [[NSMenuItem alloc] initWithTitle:self.pinned ? @"Unpin Tab" : @"Pin Tab" action:@selector(ctxPin:) keyEquivalent:@""];
+    pinItem.target = self;
+    [menu addItem:pinItem];
+    NSMenuItem *dupItem = [[NSMenuItem alloc] initWithTitle:@"Duplicate Tab" action:@selector(ctxDup:) keyEquivalent:@""];
+    dupItem.target = self;
+    [menu addItem:dupItem];
+    if (self.urlText.length && ![self.urlText isEqualToString:@"about:blank"]) {
+        NSMenuItem *copyItem = [[NSMenuItem alloc] initWithTitle:@"Copy Address" action:@selector(ctxCopy:) keyEquivalent:@""];
+        copyItem.target = self;
+        [menu addItem:copyItem];
+    }
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *closeItem = [[NSMenuItem alloc] initWithTitle:@"Close Tab" action:@selector(ctxClose:) keyEquivalent:@""];
+    closeItem.target = self;
+    [menu addItem:closeItem];
+    return menu;
+}
+- (void)ctxPin:(id)sender { [self.app pinTab:self.tabId]; }
+- (void)ctxDup:(id)sender { [self.app duplicateURL:self.urlText]; }
+- (void)ctxCopy:(id)sender {
+    [[NSPasteboard generalPasteboard] clearContents];
+    [[NSPasteboard generalPasteboard] setString:self.urlText ?: @"" forType:NSPasteboardTypeString];
+}
+- (void)ctxClose:(id)sender { [self.app closeTab:self.tabId]; }
 - (void)drawRect:(NSRect)dirtyRect {
-    NSRect r = NSInsetRect(self.bounds, 0, 1);
+    NSRect r = NSInsetRect(self.bounds, self.horizontal ? 2 : 0, 1);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:r xRadius:8 yRadius:8];
-    if (self.selected) [seek_wash(self) setFill];
-    else if (self.hovering) [seek_hover(self) setFill];
-    else [[NSColor clearColor] setFill];
-    [path fill];
+    if (self.selected) {
+        [seek_wash(self) setFill];
+        [path fill];
+        [seek_hairline(self) setStroke];
+        path.lineWidth = 0.75;
+        [path stroke];
+    } else if (self.hovering) {
+        [seek_hover(self) setFill];
+        [path fill];
+    }
 
-    NSRect mark = NSMakeRect(8, (self.bounds.size.height - 16) / 2, 16, 16);
+    NSRect mark = NSMakeRect(self.horizontal ? 9 : 8, (self.bounds.size.height - 16) / 2, 16, 16);
     if (self.favicon) {
         draw_favicon(self.favicon, mark);
     } else {
@@ -450,6 +642,32 @@ static void draw_favicon(NSImage *img, NSRect mark) {
 - (void)mouseEntered:(NSEvent *)event { self.hovering = YES; self.needsDisplay = YES; }
 - (void)mouseExited:(NSEvent *)event { self.hovering = NO; self.needsDisplay = YES; }
 - (void)mouseDown:(NSEvent *)event { [self.app pickTab:self.tabId]; }
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSMenu *menu = [NSMenu new];
+    NSMenuItem *unpin = [[NSMenuItem alloc] initWithTitle:@"Unpin Tab" action:@selector(ctxUnpin:) keyEquivalent:@""];
+    unpin.target = self;
+    [menu addItem:unpin];
+    NSMenuItem *dup = [[NSMenuItem alloc] initWithTitle:@"Duplicate Tab" action:@selector(ctxDup:) keyEquivalent:@""];
+    dup.target = self;
+    [menu addItem:dup];
+    if (self.urlText.length && ![self.urlText isEqualToString:@"about:blank"]) {
+        NSMenuItem *cp = [[NSMenuItem alloc] initWithTitle:@"Copy Address" action:@selector(ctxCopy:) keyEquivalent:@""];
+        cp.target = self;
+        [menu addItem:cp];
+    }
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *cl = [[NSMenuItem alloc] initWithTitle:@"Close Tab" action:@selector(ctxClose:) keyEquivalent:@""];
+    cl.target = self;
+    [menu addItem:cl];
+    return menu;
+}
+- (void)ctxUnpin:(id)sender { [self.app pinTab:self.tabId]; }
+- (void)ctxDup:(id)sender { [self.app duplicateURL:self.urlText]; }
+- (void)ctxCopy:(id)sender {
+    [[NSPasteboard generalPasteboard] clearContents];
+    [[NSPasteboard generalPasteboard] setString:self.urlText ?: @"" forType:NSPasteboardTypeString];
+}
+- (void)ctxClose:(id)sender { [self.app closeTab:self.tabId]; }
 - (void)drawRect:(NSRect)dirtyRect {
     NSRect r = NSInsetRect(self.bounds, 0.5, 0.5);
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:r xRadius:9 yRadius:9];
@@ -488,20 +706,47 @@ static void draw_favicon(NSImage *img, NSRect mark) {
 - (void)mouseEntered:(NSEvent *)event { self.hovering = YES; self.needsDisplay = YES; }
 - (void)mouseExited:(NSEvent *)event { self.hovering = NO; self.needsDisplay = YES; }
 - (void)mouseDown:(NSEvent *)event {
-    if (self.profile) set_event(SEEK_PROFILE, self.index, 0, self.label ?: @"", @"");
+    if (self.addSpace) [self.app promptNewSpace];
+    else if (self.profile) set_event(SEEK_PROFILE, self.index, 0, self.label ?: @"", @"");
     else [self.app pickSpace:self.index];
 }
 - (void)drawRect:(NSRect)dirtyRect {
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0.5, 0.5) xRadius:8 yRadius:8];
-    if (self.selected) [seek_wash(self) setFill];
-    else if (self.hovering) [seek_hover(self) setFill];
-    else [[NSColor clearColor] setFill];
-    [path fill];
+    if (self.selected) {
+        [seek_wash(self) setFill];
+        [path fill];
+        [seek_hairline(self) setStroke];
+        path.lineWidth = 0.75;
+        [path stroke];
+    } else if (self.hovering) {
+        [seek_hover(self) setFill];
+        [path fill];
+    }
+    if (self.addSpace) {
+        NSImage *plus = [symbol(@"plus", 10) copy];
+        [plus setTemplate:YES];
+        NSRect pr = NSMakeRect((self.bounds.size.width - 10) / 2, (self.bounds.size.height - 10) / 2, 10, 10);
+        [seek_muted(self) set];
+        [plus drawInRect:pr fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:0.9 respectFlipped:NO hints:nil];
+        return;
+    }
+    CGFloat textX = 8;
+    if (!self.profile) {
+        NSColor *dotColor = space_colour(self.colour, seek_dark(self));
+        NSRect dot = NSMakeRect(7, (self.bounds.size.height - 7) / 2, 7, 7);
+        [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+        [dotColor setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
+        textX = 18;
+    }
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary *attrs = @{
         NSFontAttributeName: [NSFont systemFontOfSize:11.5 weight:self.selected ? NSFontWeightMedium : NSFontWeightRegular],
-        NSForegroundColorAttributeName: self.selected ? seek_ink(self) : seek_muted(self)
+        NSForegroundColorAttributeName: self.selected ? seek_ink(self) : seek_muted(self),
+        NSParagraphStyleAttributeName: ps
     };
-    [self.label drawInRect:NSMakeRect(8, 5, self.bounds.size.width - 16, 16) withAttributes:attrs];
+    [self.label drawInRect:NSMakeRect(textX, 4.5, MAX(0, self.bounds.size.width - textX - 6), 16) withAttributes:attrs];
 }
 @end
 
@@ -560,16 +805,23 @@ static void draw_favicon(NSImage *img, NSRect mark) {
     _spaceRows = [NSMutableArray array];
     _profileRows = [NSMutableArray array];
     _downloadRows = [NSMutableArray array];
+    _bookmarkRows = [NSMutableArray array];
+    _historyRows = [NSMutableArray array];
     _rowViews = [NSMutableArray array];
     _pinViews = [NSMutableArray array];
     _favicons = [NSMutableDictionary dictionary];
     _stores = [NSMutableDictionary dictionary];
     _sidebarLayout = YES;
     _shieldOn = YES;
+    _archiveOn = YES;
+    _activePaneCount = 1;
+    _engineName = @"duckduckgo";
+    _currentURL = @"about:blank";
     _pendingCSS = @"";
     _appearance = @"system";
     _gradStart = @"";
     _gradEnd = @"";
+    _sheetMode = @"";
     return self;
 }
 
@@ -617,10 +869,38 @@ static NSString *uuid_from(NSString *ident) {
         p.web.allowsBackForwardNavigationGestures = YES;
         p.web.wantsLayer = YES;
         if (@available(macOS 13.3, *)) p.web.inspectable = YES;
+        if (p.index == 0) {
+            [p.web addObserver:self forKeyPath:@"canGoBack" options:NSKeyValueObservingOptionNew context:kSeekKVO];
+            [p.web addObserver:self forKeyPath:@"canGoForward" options:NSKeyValueObservingOptionNew context:kSeekKVO];
+            [p.web addObserver:self forKeyPath:@"estimatedProgress" options:NSKeyValueObservingOptionNew context:kSeekKVO];
+        }
         [self.panes addObject:p];
-        [self.card addSubview:p.web];
+        [self.card addSubview:p.web positioned:NSWindowBelow relativeTo:self.splitDivV];
     }
     return self.panes[i];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    if (context != kSeekKVO) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([keyPath isEqualToString:@"estimatedProgress"]) {
+            if (self.panes.count > 0) [self.addressPill updateProgress:self.panes[0].web.estimatedProgress];
+        } else {
+            [self updateNavState];
+        }
+    });
+}
+
+- (void)updateNavState {
+    if (self.panes.count == 0) return;
+    WKWebView *w = self.panes[0].web;
+    self.backBtn.enabled = w.canGoBack;
+    self.fwdBtn.enabled = w.canGoForward;
+    [self.backBtn refresh];
+    [self.fwdBtn refresh];
 }
 
 - (void)placeLights {
@@ -763,38 +1043,66 @@ static NSString *uuid_from(NSString *ident) {
     self.pinHost.frame = NSMakeRect(10, 0, pinRoom, pinH);
 
     CGFloat y = 0;
+    CGFloat x = 0;
+    BOOL horizontal = !self.sidebarLayout;
     CGFloat rowW = MAX(80, self.tabScroll.bounds.size.width - 16);
     for (NSDictionary *t in tabs) {
-        SeekTabRow *row = [[SeekTabRow alloc] initWithFrame:NSMakeRect(8, y, rowW, kRow)];
+        NSString *title = t[@"title"] ?: t[@"url"] ?: @"Tab";
+        SeekTabRow *row;
+        if (horizontal) {
+            CGFloat w = MIN(180, MAX(104, 46 + title.length * 6.5));
+            row = [[SeekTabRow alloc] initWithFrame:NSMakeRect(x, 2, w, 30)];
+            row.horizontal = YES;
+            x += w + 4;
+        } else {
+            row = [[SeekTabRow alloc] initWithFrame:NSMakeRect(8, y, rowW, kRow)];
+            row.horizontal = NO;
+            y += kRow + 2;
+        }
         row.tabId = [t[@"id"] longLongValue];
-        row.titleText = t[@"title"] ?: t[@"url"] ?: @"Tab";
+        row.titleText = title;
         row.urlText = t[@"url"] ?: @"";
         row.selected = [t[@"selected"] boolValue] || row.tabId == self.selectedId;
         row.app = self;
         row.favicon = [self faviconFor:row.urlText];
         [self.tabDoc addSubview:row];
         [self.rowViews addObject:row];
-        y += kRow + 2;
     }
-    self.tabDoc.frame = NSMakeRect(0, 0, self.tabScroll.bounds.size.width, MAX(y, self.tabScroll.bounds.size.height));
+    if (horizontal) {
+        self.tabScroll.hasVerticalScroller = NO;
+        self.tabScroll.hasHorizontalScroller = YES;
+        self.tabDoc.frame = NSMakeRect(0, 0, MAX(x, self.tabScroll.bounds.size.width), MAX(34, self.tabScroll.bounds.size.height));
+    } else {
+        self.tabScroll.hasVerticalScroller = YES;
+        self.tabScroll.hasHorizontalScroller = NO;
+        self.tabDoc.frame = NSMakeRect(0, 0, self.tabScroll.bounds.size.width, MAX(y, self.tabScroll.bounds.size.height));
+    }
 
     CGFloat sx = 0;
     NSInteger i = 0;
     for (NSDictionary *s in self.spaceRows) {
         NSString *name = s[@"name"] ?: @"Space";
-        CGFloat w = MIN(92, 16 + name.length * 7);
+        CGFloat w = MIN(96, 26 + name.length * 6.8);
+        if (sx + w > kSide - 46 && i > 0) break;
         SeekChip *chip = [[SeekChip alloc] initWithFrame:NSMakeRect(sx, 0, w, 24)];
         chip.label = name;
         chip.index = i;
+        chip.colour = [s[@"colour"] integerValue];
         chip.selected = i == self.spaceIndex;
         chip.app = self;
         [self.spaceHost addSubview:chip];
         sx += w + 4;
         i++;
     }
-    if (self.profileRows.count > 1) {
+    SeekChip *addChip = [[SeekChip alloc] initWithFrame:NSMakeRect(sx, 0, 24, 24)];
+    addChip.addSpace = YES;
+    addChip.app = self;
+    addChip.toolTip = @"New Space";
+    [self.spaceHost addSubview:addChip];
+    sx += 28;
+    if (self.profileRows.count > 1 && sx + 64 < kSide - 12) {
         NSDictionary *p = self.profileRows.firstObject;
-        SeekChip *chip = [[SeekChip alloc] initWithFrame:NSMakeRect(sx + 4, 0, 72, 24)];
+        SeekChip *chip = [[SeekChip alloc] initWithFrame:NSMakeRect(sx, 0, 64, 24)];
         chip.label = p[@"name"] ?: @"Profile";
         chip.profile = YES;
         chip.app = self;
@@ -849,25 +1157,33 @@ static NSString *uuid_from(NSString *ident) {
         CGFloat pinH = self.pinViews.count ? self.pinHost.frame.size.height : 0;
         self.pinHost.frame = NSMakeRect(10, pinTop - pinH, kSide - 20, pinH);
         self.spaceHost.frame = NSMakeRect(10, 12, kSide - 20, 24);
-        self.plusBtn.frame = NSMakeRect(10, 44, 26, 26);
-        self.splitBtn.frame = NSMakeRect(40, 44, 26, 26);
-        self.downBtn.frame = NSMakeRect(70, 44, 26, 26);
-        self.devBtn.frame = NSMakeRect(100, 44, 26, 26);
+        self.sideDivider.hidden = NO;
+        self.sideDivider.frame = NSMakeRect(12, 76, kSide - 24, 1);
+        self.sideDivider.layer.backgroundColor = seek_hairline(self.sidebar).CGColor;
+        CGFloat toolY = 44;
+        NSArray *toolBtns = @[self.plusBtn, self.splitBtn, self.bmBtn, self.histBtn, self.downBtn, self.devBtn, self.gearBtn];
+        CGFloat tx = 10;
+        for (NSView *tb in toolBtns) {
+            tb.frame = NSMakeRect(tx, toolY, 26, 26);
+            tx += 30;
+        }
         CGFloat listTop = self.pinHost.frame.origin.y - 8;
-        CGFloat listBot = 80;
+        CGFloat listBot = 84;
         self.tabScroll.frame = NSMakeRect(0, listBot, kSide, MAX(40, listTop - listBot));
         if (self.addressPill.superview != self.sidebar) {
             [self.addressPill removeFromSuperview];
             [self.sidebar addSubview:self.addressPill];
         }
-        for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.downBtn, self.devBtn]) {
+        for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.bmBtn, self.histBtn, self.downBtn, self.devBtn, self.gearBtn]) {
             if (btn.superview != self.sidebar) { [btn removeFromSuperview]; [self.sidebar addSubview:btn]; }
         }
         if (self.tabScroll.superview != self.sidebar) { [self.tabScroll removeFromSuperview]; [self.sidebar addSubview:self.tabScroll]; }
         if (self.pinHost.superview != self.sidebar) { [self.pinHost removeFromSuperview]; [self.sidebar addSubview:self.pinHost]; }
         if (self.spaceHost.superview != self.sidebar) { [self.spaceHost removeFromSuperview]; [self.sidebar addSubview:self.spaceHost]; }
     } else {
+        self.sideDivider.hidden = YES;
         CGFloat y = self.topbar.bounds.size.height;
+        CGFloat tw = self.topbar.bounds.size.width;
         CGFloat navX = 96;
         NSButton *zoom = [self.window standardWindowButton:NSWindowZoomButton];
         if (zoom) {
@@ -877,22 +1193,25 @@ static NSString *uuid_from(NSString *ident) {
         self.backBtn.frame = NSMakeRect(navX, y - 39, 26, 26);
         self.fwdBtn.frame = NSMakeRect(navX + 28, y - 39, 26, 26);
         self.reloadBtn.frame = NSMakeRect(navX + 56, y - 39, 26, 26);
-        self.foldBtn.frame = NSMakeRect(self.topbar.bounds.size.width - 36, y - 39, 26, 26);
-        self.plusBtn.frame = NSMakeRect(self.topbar.bounds.size.width - 68, y - 39, 26, 26);
-        self.splitBtn.frame = NSMakeRect(self.topbar.bounds.size.width - 100, y - 39, 26, 26);
-        self.downBtn.frame = NSMakeRect(self.topbar.bounds.size.width - 132, y - 39, 26, 26);
-        self.devBtn.frame = NSMakeRect(self.topbar.bounds.size.width - 164, y - 39, 26, 26);
+        NSArray *rightBtns = @[self.foldBtn, self.gearBtn, self.devBtn, self.downBtn, self.histBtn, self.bmBtn, self.splitBtn, self.plusBtn];
+        CGFloat rx = tw - 36;
+        for (NSView *rb in rightBtns) {
+            rb.frame = NSMakeRect(rx, y - 39, 26, 26);
+            rx -= 30;
+        }
         if (!self.sidebarLayout) {
-            self.addressPill.frame = NSMakeRect(86, 10, MIN(560, self.topbar.bounds.size.width - 180), kField);
-            self.tabScroll.frame = NSMakeRect(176, 46, MAX(80, self.topbar.bounds.size.width - 280), 36);
+            CGFloat pillW = MAX(180, MIN(560, rx - (navX + 94)));
+            self.addressPill.frame = NSMakeRect(navX + 94, y - 42, pillW, kField);
+            self.tabScroll.frame = NSMakeRect(12, 8, MAX(120, tw - 24), 34);
         } else {
-            self.addressPill.frame = NSMakeRect(176, 10, MIN(560, self.topbar.bounds.size.width - 200), kField);
+            CGFloat pillW = MAX(180, MIN(560, rx - (navX + 94)));
+            self.addressPill.frame = NSMakeRect(navX + 94, y - 42, pillW, kField);
         }
         if (self.addressPill.superview != self.topbar) {
             [self.addressPill removeFromSuperview];
             [self.topbar addSubview:self.addressPill];
         }
-        for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.downBtn, self.devBtn]) {
+        for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.bmBtn, self.histBtn, self.downBtn, self.devBtn, self.gearBtn]) {
             if (btn.superview != self.topbar) { [btn removeFromSuperview]; [self.topbar addSubview:btn]; }
         }
         if (!self.sidebarLayout) {
@@ -900,23 +1219,41 @@ static NSString *uuid_from(NSString *ident) {
         }
     }
 
-    NSInteger n = MAX(1, (NSInteger)self.panes.count);
+    NSInteger n = MAX(1, MIN(self.activePaneCount, (NSInteger)self.panes.count));
     NSRect sb = self.card.bounds;
+    self.splitDivV.hidden = YES;
+    self.splitDivH.hidden = YES;
+    self.splitDivV.layer.backgroundColor = seek_hairline(self.card).CGColor;
+    self.splitDivH.layer.backgroundColor = seek_hairline(self.card).CGColor;
     if (n == 1) {
         self.panes[0].web.frame = sb;
     } else if (n == 2) {
-        self.panes[0].web.frame = NSMakeRect(0, 0, sb.size.width / 2, sb.size.height);
-        self.panes[1].web.frame = NSMakeRect(sb.size.width / 2, 0, sb.size.width / 2, sb.size.height);
+        CGFloat mid = floor(sb.size.width / 2);
+        self.panes[0].web.frame = NSMakeRect(0, 0, mid, sb.size.height);
+        self.panes[1].web.frame = NSMakeRect(mid + 1, 0, MAX(0, sb.size.width - mid - 1), sb.size.height);
+        self.splitDivV.frame = NSMakeRect(mid, 0, 1, sb.size.height);
+        self.splitDivV.hidden = NO;
     } else if (n == 3) {
-        self.panes[0].web.frame = NSMakeRect(0, 0, sb.size.width / 2, sb.size.height);
-        self.panes[1].web.frame = NSMakeRect(sb.size.width / 2, sb.size.height / 2, sb.size.width / 2, sb.size.height / 2);
-        self.panes[2].web.frame = NSMakeRect(sb.size.width / 2, 0, sb.size.width / 2, sb.size.height / 2);
+        CGFloat midX = floor(sb.size.width / 2);
+        CGFloat midY = floor(sb.size.height / 2);
+        self.panes[0].web.frame = NSMakeRect(0, 0, midX, sb.size.height);
+        self.panes[1].web.frame = NSMakeRect(midX + 1, midY + 1, MAX(0, sb.size.width - midX - 1), MAX(0, sb.size.height - midY - 1));
+        self.panes[2].web.frame = NSMakeRect(midX + 1, 0, MAX(0, sb.size.width - midX - 1), midY);
+        self.splitDivV.frame = NSMakeRect(midX, 0, 1, sb.size.height);
+        self.splitDivH.frame = NSMakeRect(midX + 1, midY, MAX(0, sb.size.width - midX - 1), 1);
+        self.splitDivV.hidden = NO;
+        self.splitDivH.hidden = NO;
     } else {
-        CGFloat w = sb.size.width / 2, h = sb.size.height / 2;
-        self.panes[0].web.frame = NSMakeRect(0, h, w, h);
-        self.panes[1].web.frame = NSMakeRect(w, h, w, h);
+        CGFloat w = floor(sb.size.width / 2);
+        CGFloat h = floor(sb.size.height / 2);
+        self.panes[0].web.frame = NSMakeRect(0, h + 1, w, MAX(0, sb.size.height - h - 1));
+        self.panes[1].web.frame = NSMakeRect(w + 1, h + 1, MAX(0, sb.size.width - w - 1), MAX(0, sb.size.height - h - 1));
         self.panes[2].web.frame = NSMakeRect(0, 0, w, h);
-        self.panes[3].web.frame = NSMakeRect(w, 0, w, h);
+        self.panes[3].web.frame = NSMakeRect(w + 1, 0, MAX(0, sb.size.width - w - 1), h);
+        self.splitDivV.frame = NSMakeRect(w, 0, 1, sb.size.height);
+        self.splitDivH.frame = NSMakeRect(0, h, sb.size.width, 1);
+        self.splitDivV.hidden = NO;
+        self.splitDivH.hidden = NO;
     }
     for (NSInteger i = n; i < (NSInteger)self.panes.count; i++) self.panes[i].web.hidden = YES;
     for (NSInteger i = 0; i < n && i < (NSInteger)self.panes.count; i++) self.panes[i].web.hidden = NO;
@@ -925,13 +1262,35 @@ static NSString *uuid_from(NSString *ident) {
     peek.origin.x += self.stage.frame.origin.x;
     peek.origin.y += self.stage.frame.origin.y;
     self.peekHost.frame = peek;
-    self.peekWeb.frame = self.peekHost.bounds;
-    self.devBar.frame = NSMakeRect(NSMaxX(self.stage.frame) - 220, 20, 200, 36);
-    self.devBar.hidden = !self.developerOn;
-    self.sheet.frame = NSMakeRect(NSMaxX(self.stage.frame) - 280, 64, 260, 180);
+    self.peekBar.frame = NSMakeRect(0, peek.size.height - 38, peek.size.width, 38);
+    self.peekLabel.frame = NSMakeRect(14, 10, MAX(60, peek.size.width - 170), 18);
+    for (NSView *sv in self.peekBar.subviews) {
+        if ([sv isKindOfClass:[NSButton class]]) {
+            if (sv.tag == 1) sv.frame = NSMakeRect(peek.size.width - 140, 6, 98, 26);
+            else if (sv.tag == 2) sv.frame = NSMakeRect(peek.size.width - 34, 6, 26, 26);
+        }
+    }
+    self.peekWeb.frame = NSMakeRect(0, 0, peek.size.width, MAX(0, peek.size.height - 38));
+
+    self.devBar.frame = NSMakeRect(NSMaxX(self.stage.frame) - 246, 20, 226, 38);
+    self.devBar.hidden = !(self.developerOn || self.devBarOpen);
+    self.devBar.layer.borderColor = seek_hairline(self.devBar).CGColor;
+
+    CGFloat findW = 300;
+    self.findBar.frame = NSMakeRect(NSMaxX(self.stage.frame) - findW - 18, NSMaxY(self.stage.frame) - 56, findW, 38);
+    self.findBar.layer.borderColor = seek_hairline(self.findBar).CGColor;
+
+    CGFloat shW = 310;
+    CGFloat shH = [self.sheetMode isEqualToString:@"settings"] ? 286 : 340;
+    self.sheet.frame = NSMakeRect(MAX(12, sideW + 12), 84, shW, shH);
+    if (!self.sidebarLayout || folded) {
+        self.sheet.frame = NSMakeRect(NSMaxX(self.stage.frame) - shW - 16, NSMaxY(self.stage.frame) - shH - 16, shW, shH);
+    }
+    self.sheet.layer.borderColor = seek_hairline(self.sheet).CGColor;
+
     [self placeLights];
     [self paintTint];
-    for (SeekIconButton *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.downBtn, self.devBtn]) {
+    for (SeekIconButton *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.bmBtn, self.histBtn, self.downBtn, self.devBtn, self.gearBtn]) {
         [btn refresh];
     }
 }
@@ -975,19 +1334,35 @@ static NSString *uuid_from(NSString *ident) {
     self.card.layer.cornerCurve = kCACornerCurveContinuous;
     self.card.layer.masksToBounds = YES;
     self.card.layer.borderWidth = 1;
+    self.splitDivV = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.splitDivV.wantsLayer = YES;
+    self.splitDivV.hidden = YES;
+    self.splitDivH = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.splitDivH.wantsLayer = YES;
+    self.splitDivH.hidden = YES;
+    [self.card addSubview:self.splitDivV];
+    [self.card addSubview:self.splitDivH];
     [self.stage addSubview:self.card];
+
+    self.sideDivider = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.sideDivider.wantsLayer = YES;
+    [self.sidebar addSubview:self.sideDivider];
+
     [self.root addSubview:self.sidebar];
     [self.root addSubview:self.topbar];
     [self.root addSubview:self.stage];
 
-    self.backBtn = [self icon:@"chevron.left" tip:@"Back" action:@selector(goBack:)];
-    self.fwdBtn = [self icon:@"chevron.right" tip:@"Forward" action:@selector(goForward:)];
-    self.reloadBtn = [self icon:@"arrow.clockwise" tip:@"Reload" action:@selector(goReload:)];
-    self.foldBtn = [self icon:@"sidebar.left" tip:@"Hide Sidebar" action:@selector(toggleFold:)];
-    self.plusBtn = [self icon:@"plus" tip:@"New Tab" action:@selector(menuNew:)];
-    self.splitBtn = [self icon:@"rectangle.split.2x1" tip:@"Split View" action:@selector(menuSplit:)];
-    self.downBtn = [self icon:@"arrow.down.circle" tip:@"Downloads" action:@selector(showDownloads:)];
-    self.devBtn = [self icon:@"wrench.and.screwdriver" tip:@"Developer" action:@selector(toggleDev:)];
+    self.backBtn = [self icon:@"chevron.left" tip:@"Back (⌘[)" action:@selector(goBack:)];
+    self.fwdBtn = [self icon:@"chevron.right" tip:@"Forward (⌘])" action:@selector(goForward:)];
+    self.reloadBtn = [self icon:@"arrow.clockwise" tip:@"Reload (⌘R)" action:@selector(goReload:)];
+    self.foldBtn = [self icon:@"sidebar.left" tip:@"Toggle Sidebar (⌘S)" action:@selector(toggleFold:)];
+    self.plusBtn = [self icon:@"plus" tip:@"New Tab (⌘T)" action:@selector(menuNew:)];
+    self.splitBtn = [self icon:@"rectangle.split.2x1" tip:@"Split View (⌥⌘N)" action:@selector(menuSplit:)];
+    self.bmBtn = [self icon:@"bookmark" tip:@"Bookmarks" action:@selector(showBookmarks:)];
+    self.histBtn = [self icon:@"clock" tip:@"History (⌘Y)" action:@selector(showHistory:)];
+    self.downBtn = [self icon:@"arrow.down.circle" tip:@"Downloads (⇧⌘J)" action:@selector(showDownloads:)];
+    self.devBtn = [self icon:@"wrench.and.screwdriver" tip:@"Developer Tools" action:@selector(toggleDev:)];
+    self.gearBtn = [self icon:@"gearshape" tip:@"Settings (⌘,)" action:@selector(showSettings:)];
 
     self.addressPill = [[SeekAddressPill alloc] initWithFrame:NSZeroRect];
     self.addressPill.app = self;
@@ -1007,7 +1382,7 @@ static NSString *uuid_from(NSString *ident) {
     self.tabScroll.documentView = self.tabDoc;
     [self.sidebar addSubview:self.tabScroll];
 
-    for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.downBtn, self.devBtn]) {
+    for (NSView *btn in @[self.backBtn, self.fwdBtn, self.reloadBtn, self.foldBtn, self.plusBtn, self.splitBtn, self.bmBtn, self.histBtn, self.downBtn, self.devBtn, self.gearBtn]) {
         [self.sidebar addSubview:btn];
     }
 
@@ -1018,33 +1393,90 @@ static NSString *uuid_from(NSString *ident) {
     self.peekHost.layer.cornerCurve = kCACornerCurveContinuous;
     self.peekHost.layer.masksToBounds = YES;
     self.peekHost.layer.borderWidth = 1;
+    self.peekBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.peekBar.wantsLayer = YES;
+    self.peekLabel = [NSTextField labelWithString:@"Peek"];
+    self.peekLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+    self.peekLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSButton *keepBtn = [NSButton buttonWithTitle:@"Open in Tab" target:self action:@selector(keepPeek:)];
+    keepBtn.bezelStyle = NSBezelStyleRounded;
+    keepBtn.controlSize = NSControlSizeSmall;
+    keepBtn.tag = 1;
+    SeekIconButton *closePeek = [self icon:@"xmark" tip:@"Close Peek (Esc)" action:@selector(closePeek:)];
+    closePeek.tag = 2;
+    [self.peekBar addSubview:self.peekLabel];
+    [self.peekBar addSubview:keepBtn];
+    [self.peekBar addSubview:closePeek];
     WKWebViewConfiguration *pcfg = [WKWebViewConfiguration new];
     self.peekWeb = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:pcfg];
     [self.peekHost addSubview:self.peekWeb];
+    [self.peekHost addSubview:self.peekBar];
     [self.root addSubview:self.peekHost];
 
-    self.devBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.devBar = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
+    self.devBar.material = NSVisualEffectMaterialPopover;
+    self.devBar.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+    self.devBar.state = NSVisualEffectStateActive;
     self.devBar.hidden = YES;
     self.devBar.wantsLayer = YES;
     self.devBar.layer.cornerRadius = 10;
     self.devBar.layer.cornerCurve = kCACornerCurveContinuous;
-    SeekIconButton *insp = [self icon:@"hammer" tip:@"Inspector" action:@selector(openInspector:)];
-    SeekIconButton *hard = [self icon:@"arrow.counterclockwise" tip:@"Reload from Origin" action:@selector(reloadOrigin:)];
-    insp.frame = NSMakeRect(8, 5, 26, 26);
-    hard.frame = NSMakeRect(40, 5, 26, 26);
-    NSTextField *devLabel = [NSTextField labelWithString:@"Developer"];
+    self.devBar.layer.borderWidth = 1;
+    self.devBar.layer.masksToBounds = YES;
+    SeekIconButton *insp = [self icon:@"hammer" tip:@"Enable Inspector" action:@selector(openInspector:)];
+    SeekIconButton *hard = [self icon:@"arrow.counterclockwise" tip:@"Reload from Origin (⇧⌘R)" action:@selector(reloadOrigin:)];
+    SeekIconButton *devClose = [self icon:@"xmark" tip:@"Hide Developer Bar" action:@selector(closeDevBar:)];
+    insp.frame = NSMakeRect(8, 6, 26, 26);
+    hard.frame = NSMakeRect(38, 6, 26, 26);
+    devClose.frame = NSMakeRect(192, 6, 26, 26);
+    NSTextField *devLabel = [NSTextField labelWithString:@"Developer Mode"];
     devLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
-    devLabel.frame = NSMakeRect(74, 8, 110, 18);
+    devLabel.frame = NSMakeRect(72, 10, 114, 18);
     [self.devBar addSubview:insp];
     [self.devBar addSubview:hard];
     [self.devBar addSubview:devLabel];
+    [self.devBar addSubview:devClose];
     [self.root addSubview:self.devBar];
 
-    self.sheet = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.findBar = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
+    self.findBar.material = NSVisualEffectMaterialPopover;
+    self.findBar.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+    self.findBar.state = NSVisualEffectStateActive;
+    self.findBar.hidden = YES;
+    self.findBar.wantsLayer = YES;
+    self.findBar.layer.cornerRadius = 10;
+    self.findBar.layer.cornerCurve = kCACornerCurveContinuous;
+    self.findBar.layer.borderWidth = 1;
+    self.findBar.layer.masksToBounds = YES;
+    self.findField = [[NSTextField alloc] initWithFrame:NSMakeRect(12, 9, 224, 20)];
+    self.findField.bezeled = NO;
+    self.findField.bordered = NO;
+    self.findField.drawsBackground = NO;
+    self.findField.focusRingType = NSFocusRingTypeNone;
+    self.findField.font = [NSFont systemFontOfSize:12.5];
+    self.findField.placeholderString = @"Find in page…";
+    self.findField.target = self;
+    self.findField.action = @selector(runFind:);
+    self.findField.delegate = self;
+    SeekIconButton *findNext = [self icon:@"chevron.down" tip:@"Find Next" action:@selector(runFind:)];
+    SeekIconButton *findClose = [self icon:@"xmark" tip:@"Close Find (Esc)" action:@selector(closeFind:)];
+    findNext.frame = NSMakeRect(240, 6, 26, 26);
+    findClose.frame = NSMakeRect(268, 6, 26, 26);
+    [self.findBar addSubview:self.findField];
+    [self.findBar addSubview:findNext];
+    [self.findBar addSubview:findClose];
+    [self.root addSubview:self.findBar];
+
+    self.sheet = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
+    self.sheet.material = NSVisualEffectMaterialPopover;
+    self.sheet.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+    self.sheet.state = NSVisualEffectStateActive;
     self.sheet.hidden = YES;
     self.sheet.wantsLayer = YES;
     self.sheet.layer.cornerRadius = 12;
     self.sheet.layer.cornerCurve = kCACornerCurveContinuous;
+    self.sheet.layer.borderWidth = 1;
+    self.sheet.layer.masksToBounds = YES;
     [self.root addSubview:self.sheet];
 
     [self paneAt:0 store:@"default" priv:NO];
@@ -1061,6 +1493,8 @@ static NSString *uuid_from(NSString *ident) {
     NSMenu *appMenu = [NSMenu new];
     [appMenu addItemWithTitle:@"About Seek" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [appMenu addItem:[NSMenuItem separatorItem]];
+    [appMenu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
+    [appMenu addItem:[NSMenuItem separatorItem]];
     [appMenu addItemWithTitle:@"Quit Seek" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = appMenu;
 
@@ -1069,22 +1503,29 @@ static NSString *uuid_from(NSString *ident) {
     NSMenu *file = [[NSMenu alloc] initWithTitle:@"File"];
     [file addItemWithTitle:@"New Tab" action:@selector(menuNew:) keyEquivalent:@"t"];
     [file addItemWithTitle:@"Close Tab" action:@selector(menuClose:) keyEquivalent:@"w"];
-    [file addItemWithTitle:@"Reopen Tab" action:@selector(menuReopen:) keyEquivalent:@"T"];
+    [file addItemWithTitle:@"Reopen Closed Tab" action:@selector(menuReopen:) keyEquivalent:@"T"];
+    [file addItem:[NSMenuItem separatorItem]];
+    [file addItemWithTitle:@"Find in Page…" action:@selector(menuFind:) keyEquivalent:@"f"];
     fileItem.submenu = file;
 
     NSMenuItem *viewItem = [NSMenuItem new];
     [menubar addItem:viewItem];
     NSMenu *view = [[NSMenu alloc] initWithTitle:@"View"];
     [view addItemWithTitle:@"Toggle Layout" action:@selector(menuLayout:) keyEquivalent:@"S"];
-    [view addItemWithTitle:@"Hide Sidebar" action:@selector(toggleFold:) keyEquivalent:@"s"];
+    [view addItemWithTitle:@"Toggle Sidebar" action:@selector(toggleFold:) keyEquivalent:@"s"];
+    [view addItemWithTitle:@"Reload" action:@selector(goReload:) keyEquivalent:@"r"];
+    [view addItemWithTitle:@"Reload from Origin" action:@selector(reloadOrigin:) keyEquivalent:@"R"];
+    [view addItem:[NSMenuItem separatorItem]];
     [view addItemWithTitle:@"Split View" action:@selector(menuSplit:) keyEquivalent:@"n"];
-    [[view itemAtIndex:2] setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
+    [[view itemAtIndex:5] setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
+    [view addItemWithTitle:@"Unsplit" action:@selector(menuUnsplit:) keyEquivalent:@""];
     viewItem.submenu = view;
 
     NSMenuItem *histItem = [NSMenuItem new];
     [menubar addItem:histItem];
     NSMenu *hist = [[NSMenu alloc] initWithTitle:@"History"];
-    [hist addItemWithTitle:@"Show History" action:@selector(menuHistory:) keyEquivalent:@"y"];
+    [hist addItemWithTitle:@"Show History" action:@selector(showHistory:) keyEquivalent:@"y"];
+    [hist addItemWithTitle:@"Show Downloads" action:@selector(showDownloads:) keyEquivalent:@"J"];
     histItem.submenu = hist;
 
     NSMenuItem *bmItem = [NSMenuItem new];
@@ -1092,6 +1533,7 @@ static NSString *uuid_from(NSString *ident) {
     NSMenu *bm = [[NSMenu alloc] initWithTitle:@"Bookmarks"];
     [bm addItemWithTitle:@"Bookmark This Page" action:@selector(menuBookmark:) keyEquivalent:@"b"];
     [[bm itemAtIndex:0] setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
+    [bm addItemWithTitle:@"Show Bookmarks" action:@selector(showBookmarks:) keyEquivalent:@""];
     bmItem.submenu = bm;
 
     [NSApp setMainMenu:menubar];
@@ -1104,63 +1546,297 @@ static NSString *uuid_from(NSString *ident) {
 
 - (void)pickTab:(int64_t)tid { set_event(SEEK_TAB, tid, 0, @"", @""); }
 - (void)closeTab:(int64_t)tid { set_event(SEEK_CLOSE, tid, 0, @"", @""); }
+- (void)pinTab:(int64_t)tid { set_event(SEEK_PIN, tid, 0, @"", @""); }
+- (void)duplicateURL:(NSString *)url { set_event(SEEK_NEW, 0, 0, url.length ? url : @"about:blank", @""); }
+- (void)navigateTo:(NSString *)url {
+    self.sheet.hidden = YES;
+    set_event(SEEK_ADDRESS, 0, 0, url ?: @"", @"");
+}
 - (void)pickSpace:(NSInteger)index {
     NSString *name = (index >= 0 && index < (NSInteger)self.spaceRows.count) ? self.spaceRows[index][@"name"] : @"";
     set_event(SEEK_SPACE, index, 0, name, @"");
+}
+- (void)promptNewSpace {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"New Space";
+    alert.informativeText = @"Organize tabs and give this space its own tint.";
+    NSTextField *input = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 220, 24)];
+    input.placeholderString = @"e.g. Work, Reading, Research";
+    alert.accessoryView = input;
+    [alert addButtonWithTitle:@"Create"];
+    [alert addButtonWithTitle:@"Cancel"];
+    if ([alert runModal] == NSAlertFirstButtonReturn) {
+        NSString *name = [input.stringValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (!name.length) name = @"Space";
+        NSInteger colour = (self.spaceRows.count % 6) + 1;
+        set_event(SEEK_NEW_SPACE, 0, (int)colour, name, @"");
+    }
 }
 - (void)focusAddress {
     [self.window makeFirstResponder:self.addressPill.field];
     [self.addressPill.field selectText:nil];
 }
+- (void)showFind {
+    self.findBar.hidden = NO;
+    [self.window makeFirstResponder:self.findField];
+    [self.findField selectText:nil];
+}
+- (void)closeFind:(id)sender {
+    self.findBar.hidden = YES;
+    [self.window makeFirstResponder:nil];
+}
+- (void)runFind:(id)sender {
+    NSString *q = self.findField.stringValue ?: @"";
+    if (q.length) set_event(SEEK_FIND, 0, 0, q, @"");
+}
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector {
+    if (control == self.findField && commandSelector == @selector(cancelOperation:)) {
+        [self closeFind:nil];
+        return YES;
+    }
+    return NO;
+}
+- (void)hideOverlays {
+    if (!self.peekHost.hidden) { [self closePeek:nil]; return; }
+    if (!self.findBar.hidden) { [self closeFind:nil]; return; }
+    if (!self.sheet.hidden) { self.sheet.hidden = YES; return; }
+}
+- (void)closeSheet:(id)sender { self.sheet.hidden = YES; }
 - (void)goBack:(id)sender { set_event(SEEK_BACK, 0, 0, @"", @""); }
 - (void)goForward:(id)sender { set_event(SEEK_FORWARD, 0, 0, @"", @""); }
 - (void)goReload:(id)sender { set_event(SEEK_RELOAD, 0, 0, @"", @""); }
 - (void)toggleFold:(id)sender { set_event(SEEK_SHORTCUT, 0, 0, @"s", @""); }
-- (void)toggleDev:(id)sender { set_event(SEEK_DEV, 0, 1, @"inspector", @""); }
-- (void)showDownloads:(id)sender {
-    self.sheet.hidden = !self.sheet.hidden;
+- (void)toggleDev:(id)sender {
+    self.devBarOpen = !self.devBarOpen;
+    self.devBar.hidden = !(self.developerOn || self.devBarOpen);
+    set_event(SEEK_DEV, 0, 1, @"inspector", @"");
+}
+- (void)closeDevBar:(id)sender {
+    self.devBarOpen = NO;
+    self.devBar.hidden = YES;
+}
+- (void)keepPeek:(id)sender { set_event(SEEK_KEEP_PEEK, 0, 0, @"", @""); }
+- (void)closePeek:(id)sender { set_event(SEEK_CLOSE_PEEK, 0, 0, @"", @""); }
+
+- (void)showDownloads:(id)sender { [self toggleSheet:@"downloads"]; }
+- (void)showBookmarks:(id)sender { [self toggleSheet:@"bookmarks"]; }
+- (void)showHistory:(id)sender { [self toggleSheet:@"history"]; }
+- (void)showSettings:(id)sender { [self toggleSheet:@"settings"]; }
+
+- (void)toggleSheet:(NSString *)mode {
+    if (!self.sheet.hidden && [self.sheetMode isEqualToString:mode]) {
+        self.sheet.hidden = YES;
+        return;
+    }
+    [self openSheet:mode];
+}
+
+- (void)openSheet:(NSString *)mode {
+    self.sheetMode = mode;
+    self.sheet.hidden = NO;
+    [self layout];
     for (NSView *v in self.sheet.subviews.copy) [v removeFromSuperview];
-    self.sheet.layer.backgroundColor = seek_ground(self.sheet).CGColor;
-    self.sheet.layer.borderWidth = 1;
-    self.sheet.layer.borderColor = seek_hairline(self.sheet).CGColor;
-    NSTextField *head = [NSTextField labelWithString:@"Downloads"];
-    head.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+
+    CGFloat w = self.sheet.bounds.size.width;
+    CGFloat h = self.sheet.bounds.size.height;
+    NSString *title = @"Panel";
+    if ([mode isEqualToString:@"downloads"]) title = @"Downloads";
+    else if ([mode isEqualToString:@"bookmarks"]) title = @"Bookmarks";
+    else if ([mode isEqualToString:@"history"]) title = @"History";
+    else if ([mode isEqualToString:@"settings"]) title = @"Settings";
+
+    NSTextField *head = [NSTextField labelWithString:title];
+    head.font = [NSFont systemFontOfSize:13.5 weight:NSFontWeightSemibold];
     head.textColor = seek_ink(self.sheet);
-    head.frame = NSMakeRect(14, 148, 200, 18);
+    head.frame = NSMakeRect(16, h - 32, w - 60, 20);
     [self.sheet addSubview:head];
-    if (self.downloadRows.count == 0) {
-        NSTextField *empty = [NSTextField labelWithString:@"No downloads yet"];
-        empty.font = [NSFont systemFontOfSize:12];
+
+    SeekIconButton *xBtn = [self icon:@"xmark" tip:@"Close (Esc)" action:@selector(closeSheet:)];
+    xBtn.frame = NSMakeRect(w - 34, h - 34, 24, 24);
+    [self.sheet addSubview:xBtn];
+
+    NSView *div = [[NSView alloc] initWithFrame:NSMakeRect(0, h - 42, w, 1)];
+    div.wantsLayer = YES;
+    div.layer.backgroundColor = seek_hairline(self.sheet).CGColor;
+    [self.sheet addSubview:div];
+
+    if ([mode isEqualToString:@"settings"]) {
+        CGFloat y = h - 78;
+        NSTextField *appLbl = [NSTextField labelWithString:@"Appearance"];
+        appLbl.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        appLbl.textColor = seek_muted(self.sheet);
+        appLbl.frame = NSMakeRect(16, y, 100, 18);
+        [self.sheet addSubview:appLbl];
+
+        NSSegmentedControl *appSeg = [NSSegmentedControl segmentedControlWithLabels:@[@"System", @"Light", @"Dark"]
+            trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(settingsAppearance:)];
+        appSeg.controlSize = NSControlSizeSmall;
+        appSeg.selectedSegment = [self.appearance isEqualToString:@"light"] ? 1 : ([self.appearance isEqualToString:@"dark"] ? 2 : 0);
+        appSeg.frame = NSMakeRect(116, y - 3, w - 132, 24);
+        [self.sheet addSubview:appSeg];
+
+        y -= 44;
+        NSTextField *engLbl = [NSTextField labelWithString:@"Search Engine"];
+        engLbl.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        engLbl.textColor = seek_muted(self.sheet);
+        engLbl.frame = NSMakeRect(16, y, 100, 18);
+        [self.sheet addSubview:engLbl];
+
+        NSPopUpButton *engPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(116, y - 4, w - 132, 26) pullsDown:NO];
+        engPop.controlSize = NSControlSizeSmall;
+        NSArray *engines = @[@"DuckDuckGo", @"Google", @"Brave", @"Kagi", @"Startpage", @"Ecosia", @"Bing", @"Qwant"];
+        [engPop addItemsWithTitles:engines];
+        NSArray *engKeys = @[@"duckduckgo", @"google", @"brave", @"kagi", @"startpage", @"ecosia", @"bing", @"qwant"];
+        NSUInteger eidx = [engKeys indexOfObject:self.engineName ?: @"duckduckgo"];
+        [engPop selectItemAtIndex:eidx == NSNotFound ? 0 : eidx];
+        engPop.target = self;
+        engPop.action = @selector(settingsEngine:);
+        [self.sheet addSubview:engPop];
+
+        y -= 42;
+        NSButton *shieldChk = [NSButton checkboxWithTitle:@"Ad & tracker shield" target:self action:@selector(settingsShield:)];
+        shieldChk.state = self.shieldOn ? NSControlStateValueOn : NSControlStateValueOff;
+        shieldChk.frame = NSMakeRect(16, y, w - 32, 20);
+        [self.sheet addSubview:shieldChk];
+
+        y -= 30;
+        NSButton *archChk = [NSButton checkboxWithTitle:@"Auto-archive inactive tabs (12h)" target:self action:@selector(settingsArchive:)];
+        archChk.state = self.archiveOn ? NSControlStateValueOn : NSControlStateValueOff;
+        archChk.frame = NSMakeRect(16, y, w - 32, 20);
+        [self.sheet addSubview:archChk];
+
+        y -= 42;
+        NSTextField *layLbl = [NSTextField labelWithString:@"Tab Layout"];
+        layLbl.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        layLbl.textColor = seek_muted(self.sheet);
+        layLbl.frame = NSMakeRect(16, y, 100, 18);
+        [self.sheet addSubview:layLbl];
+
+        NSButton *layBtn = [NSButton buttonWithTitle:self.sidebarLayout ? @"Switch to Top Bar" : @"Switch to Sidebar" target:self action:@selector(menuLayout:)];
+        layBtn.bezelStyle = NSBezelStyleRounded;
+        layBtn.controlSize = NSControlSizeSmall;
+        layBtn.frame = NSMakeRect(116, y - 4, w - 132, 26);
+        [self.sheet addSubview:layBtn];
+        return;
+    }
+
+    NSArray *items = [mode isEqualToString:@"downloads"] ? self.downloadRows
+        : ([mode isEqualToString:@"bookmarks"] ? self.bookmarkRows : self.historyRows);
+    if (items.count == 0) {
+        NSString *emptyMsg = [mode isEqualToString:@"downloads"] ? @"No downloads yet"
+            : ([mode isEqualToString:@"bookmarks"] ? @"No bookmarks yet — press ⇧⌘B" : @"No history yet");
+        NSTextField *empty = [NSTextField labelWithString:emptyMsg];
+        empty.font = [NSFont systemFontOfSize:12.5];
         empty.textColor = seek_muted(self.sheet);
-        empty.frame = NSMakeRect(14, 118, 220, 18);
+        empty.alignment = NSTextAlignmentCenter;
+        empty.frame = NSMakeRect(16, h / 2 - 20, w - 32, 20);
         [self.sheet addSubview:empty];
-    } else {
-        CGFloat y = 118;
-        for (NSDictionary *d in self.downloadRows) {
-            NSTextField *row = [NSTextField labelWithString:d[@"filename"] ?: @"download"];
-            row.font = [NSFont systemFontOfSize:12];
-            row.textColor = seek_ink(self.sheet);
-            row.frame = NSMakeRect(14, y, 230, 18);
-            [self.sheet addSubview:row];
-            y -= 22;
+        return;
+    }
+
+    NSScrollView *sc = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 8, w, h - 54)];
+    sc.drawsBackground = NO;
+    sc.hasVerticalScroller = YES;
+    sc.autohidesScrollers = YES;
+    sc.borderType = NSNoBorder;
+    SeekFlipped *doc = [[SeekFlipped alloc] initWithFrame:NSMakeRect(0, 0, w, MAX(items.count * 44 + 8, h - 54))];
+    CGFloat ry = 4;
+    NSInteger idx = 0;
+    for (NSDictionary *item in items) {
+        NSString *primary = [mode isEqualToString:@"downloads"] ? (item[@"filename"] ?: @"download") : (item[@"title"] ?: item[@"url"] ?: @"");
+        NSString *secondary = [mode isEqualToString:@"downloads"] ? (item[@"path"] ?: @"") : (item[@"url"] ?: @"");
+        NSButton *row = [[NSButton alloc] initWithFrame:NSMakeRect(8, ry, w - 16 - ([mode isEqualToString:@"bookmarks"] ? 26 : 0), 40)];
+        row.bordered = NO;
+        row.wantsLayer = YES;
+        row.layer.cornerRadius = 8;
+        row.title = @"";
+        row.tag = idx;
+        row.target = self;
+        row.action = [mode isEqualToString:@"downloads"] ? @selector(revealDownload:) : @selector(openSheetURL:);
+        NSTextField *t1 = [NSTextField labelWithString:primary];
+        t1.font = [NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium];
+        t1.textColor = seek_ink(self.sheet);
+        t1.lineBreakMode = NSLineBreakByTruncatingTail;
+        t1.frame = NSMakeRect(10, 20, row.bounds.size.width - 18, 16);
+        NSTextField *t2 = [NSTextField labelWithString:secondary];
+        t2.font = [NSFont systemFontOfSize:10.5];
+        t2.textColor = seek_muted(self.sheet);
+        t2.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        t2.frame = NSMakeRect(10, 4, row.bounds.size.width - 18, 14);
+        [row addSubview:t1];
+        [row addSubview:t2];
+        [doc addSubview:row];
+        if ([mode isEqualToString:@"bookmarks"]) {
+            SeekIconButton *del = [self icon:@"trash" tip:@"Remove Bookmark" action:@selector(deleteBookmarkRow:)];
+            del.tag = [item[@"id"] integerValue];
+            del.frame = NSMakeRect(w - 32, ry + 8, 24, 24);
+            [doc addSubview:del];
         }
+        ry += 42;
+        idx++;
+    }
+    doc.frame = NSMakeRect(0, 0, w, MAX(ry + 6, h - 54));
+    sc.documentView = doc;
+    [self.sheet addSubview:sc];
+}
+
+- (void)openSheetURL:(NSButton *)sender {
+    NSArray *items = [self.sheetMode isEqualToString:@"bookmarks"] ? self.bookmarkRows : self.historyRows;
+    if (sender.tag >= 0 && sender.tag < (NSInteger)items.count) {
+        NSString *url = items[sender.tag][@"url"];
+        if (url.length) [self navigateTo:url];
     }
 }
+- (void)revealDownload:(NSButton *)sender {
+    if (sender.tag >= 0 && sender.tag < (NSInteger)self.downloadRows.count) {
+        NSString *path = self.downloadRows[sender.tag][@"path"];
+        if (path.length) [[NSWorkspace sharedWorkspace] selectFile:path inFileViewerRootedAtPath:@""];
+    }
+}
+- (void)deleteBookmarkRow:(NSButton *)sender {
+    if (sender.tag > 0) set_event(SEEK_DELETE_BOOKMARK, sender.tag, 0, @"", @"");
+}
+- (void)settingsAppearance:(NSSegmentedControl *)sender {
+    set_event(SEEK_SETTINGS, 0, (int)sender.selectedSegment, @"appearance", @"");
+}
+- (void)settingsEngine:(NSPopUpButton *)sender {
+    set_event(SEEK_SETTINGS, 0, (int)sender.indexOfSelectedItem, @"engine", @"");
+}
+- (void)settingsShield:(NSButton *)sender {
+    int on = sender.state == NSControlStateValueOn ? 1 : 0;
+    self.shieldOn = on != 0;
+    set_event(SEEK_SETTINGS, 0, on, @"shield", @"");
+}
+- (void)settingsArchive:(NSButton *)sender {
+    int on = sender.state == NSControlStateValueOn ? 1 : 0;
+    self.archiveOn = on != 0;
+    set_event(SEEK_SETTINGS, 0, on, @"archive", @"");
+}
+
 - (void)menuNew:(id)sender { set_event(SEEK_NEW, 0, 0, @"about:blank", @""); }
 - (void)menuClose:(id)sender { set_event(SEEK_CLOSE, 0, 0, @"", @""); }
 - (void)menuReopen:(id)sender { set_event(SEEK_REOPEN, 0, 0, @"", @""); }
 - (void)menuLayout:(id)sender { set_event(SEEK_LAYOUT, 0, 0, @"", @""); }
 - (void)menuSplit:(id)sender { set_event(SEEK_SPLIT, 0, 0, @"", @""); }
-- (void)menuHistory:(id)sender { set_event(SEEK_SHORTCUT, 0, 0, @"history", @""); }
-- (void)menuBookmark:(id)sender { set_event(SEEK_BOOKMARK, 0, 0, @"", @""); }
+- (void)menuUnsplit:(id)sender { set_event(SEEK_UNSPLIT, 0, 0, @"", @""); }
+- (void)menuFind:(id)sender { [self showFind]; }
+- (void)menuHistory:(id)sender { [self showHistory:sender]; }
+- (void)menuBookmark:(id)sender { set_event(SEEK_BOOKMARK, 0, 1, @"", @""); }
 - (void)openInspector:(id)sender { set_event(SEEK_DEV, 0, 1, @"inspector", @""); }
 - (void)reloadOrigin:(id)sender { set_event(SEEK_RELOAD, 0, 1, @"", @""); }
+
+- (NSString *)currentSpaceName {
+    if (self.spaceIndex >= 0 && self.spaceIndex < (NSInteger)self.spaceRows.count) {
+        return self.spaceRows[self.spaceIndex][@"name"] ?: @"";
+    }
+    return @"";
+}
 
 - (void)loadPane:(SeekPane *)p url:(NSString *)url {
     if (!url.length || [url isEqualToString:@"about:blank"]) {
         if (!p.blankLoaded) {
             p.blankLoaded = YES;
-            [p.web loadHTMLString:blank_page(seek_dark(self.root)) baseURL:[NSURL URLWithString:@"about:blank"]];
+            [p.web loadHTMLString:blank_page(seek_dark(self.root), self.bookmarkRows, [self currentSpaceName], self.colour) baseURL:[NSURL URLWithString:@"about:blank"]];
         }
         return;
     }
@@ -1168,7 +1844,7 @@ static NSString *uuid_from(NSString *ident) {
     if (![p.web.URL.absoluteString isEqualToString:url]) {
         NSURL *u = [NSURL URLWithString:url];
         if (u) [p.web loadRequest:[NSURLRequest requestWithURL:u]];
-        else [p.web loadHTMLString:blank_page(seek_dark(self.root)) baseURL:nil];
+        else [p.web loadHTMLString:blank_page(seek_dark(self.root), self.bookmarkRows, [self currentSpaceName], self.colour) baseURL:nil];
     }
 }
 
@@ -1183,11 +1859,24 @@ static NSString *uuid_from(NSString *ident) {
     self.gradStart = obj[@"grad_start"] ?: @"";
     self.gradEnd = obj[@"grad_end"] ?: @"";
     self.appearance = obj[@"appearance"] ?: @"system";
+    self.shieldOn = obj[@"shield"] ? [obj[@"shield"] boolValue] : YES;
+    self.archiveOn = obj[@"archive_on"] ? [obj[@"archive_on"] boolValue] : YES;
+    self.engineName = obj[@"engine"] ?: @"duckduckgo";
+    self.bookmarked = [obj[@"bookmarked"] boolValue];
     [self applyAppearance];
+
     NSString *addr = obj[@"address"] ?: @"";
+    self.currentURL = addr;
+    BOOL hasURL = addr.length > 0 && ![addr isEqualToString:@"about:blank"];
+    self.addressPill.hasURL = hasURL;
+    self.addressPill.secure = [addr hasPrefix:@"https://"];
+    self.addressPill.bookmarked = self.bookmarked;
     if (![self.addressPill.field currentEditor]) {
-        self.addressPill.field.stringValue = [addr isEqualToString:@"about:blank"] ? @"" : addr;
+        self.addressPill.field.stringValue = hasURL ? addr : @"";
     }
+    [self.addressPill setNeedsLayout:YES];
+    [self.addressPill paint];
+
     self.window.title = obj[@"title"] ?: @"Seek";
     [self.tabRows removeAllObjects];
     for (NSDictionary *t in obj[@"tabs"] ?: @[]) [self.tabRows addObject:t];
@@ -1198,7 +1887,13 @@ static NSString *uuid_from(NSString *ident) {
     for (NSDictionary *p in obj[@"profiles"] ?: @[]) [self.profileRows addObject:p];
     [self.downloadRows removeAllObjects];
     for (NSDictionary *d in obj[@"downloads"] ?: @[]) [self.downloadRows addObject:d];
+    [self.bookmarkRows removeAllObjects];
+    for (NSDictionary *b in obj[@"bookmarks"] ?: @[]) [self.bookmarkRows addObject:b];
+    [self.historyRows removeAllObjects];
+    for (NSDictionary *h in obj[@"history"] ?: @[]) [self.historyRows addObject:h];
+
     NSArray *panes = obj[@"panes"] ?: @[];
+    self.activePaneCount = MAX(1, (NSInteger)panes.count);
     NSString *store = obj[@"store"] ?: @"default";
     BOOL priv = [obj[@"private"] boolValue];
     NSInteger i = 0;
@@ -1216,13 +1911,21 @@ static NSString *uuid_from(NSString *ident) {
         self.peekHost.hidden = NO;
         self.peekHost.layer.backgroundColor = seek_ground(self.peekHost).CGColor;
         self.peekHost.layer.borderColor = seek_hairline(self.peekHost).CGColor;
-        [self.peekWeb loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:peek]]];
+        self.peekBar.layer.backgroundColor = seek_frame(self.peekBar).CGColor;
+        NSString *h = host_of(peek);
+        self.peekLabel.stringValue = h.length ? h : peek;
+        self.peekLabel.textColor = seek_ink(self.peekBar);
+        if (![self.peekWeb.URL.absoluteString isEqualToString:peek]) {
+            [self.peekWeb loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:peek]]];
+        }
     } else {
         self.peekHost.hidden = YES;
     }
     self.developerOn = [obj[@"developer"] boolValue];
-    self.devBar.layer.backgroundColor = seek_ground(self.devBar).CGColor;
+    self.devBar.hidden = !(self.developerOn || self.devBarOpen);
     self.pendingCSS = obj[@"css"] ?: @"";
+    if (!self.sheet.hidden && self.sheetMode.length) [self openSheet:self.sheetMode];
+    [self updateNavState];
     [self rebuildChrome];
 }
 @end
@@ -1256,11 +1959,22 @@ int seek_poll(void) {
             NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
             if (!ev) break;
             if (ev.type == NSEventTypeKeyDown) {
+                if (ev.keyCode == 53) {
+                    [g_app hideOverlays];
+                }
                 NSEventModifierFlags f = ev.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
                 NSString *chars = ev.charactersIgnoringModifiers.lowercaseString ?: @"";
                 if ((f & NSEventModifierFlagCommand) && chars.length) {
                     if ([chars isEqualToString:@"l"] && !(f & NSEventModifierFlagShift) && !(f & NSEventModifierFlagOption)) {
                         [g_app focusAddress];
+                    } else if ([chars isEqualToString:@"f"] && !(f & NSEventModifierFlagShift) && !(f & NSEventModifierFlagOption)) {
+                        [g_app showFind];
+                    } else if ([chars isEqualToString:@","] && !(f & NSEventModifierFlagShift)) {
+                        [g_app showSettings:nil];
+                    } else if ([chars isEqualToString:@"y"] && !(f & NSEventModifierFlagShift)) {
+                        [g_app showHistory:nil];
+                    } else if ([chars isEqualToString:@"j"] && (f & NSEventModifierFlagShift)) {
+                        [g_app showDownloads:nil];
                     }
                     int flag = 0;
                     if (f & NSEventModifierFlagShift) flag |= 1;

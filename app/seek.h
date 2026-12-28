@@ -37,7 +37,11 @@ enum {
     SEEK_CSS = 26,
     SEEK_DEV = 27,
     SEEK_KEEP_PEEK = 28,
-    SEEK_REOPEN = 29
+    SEEK_REOPEN = 29,
+    SEEK_CLOSE_PEEK = 30,
+    SEEK_UNSPLIT = 31,
+    SEEK_NEW_SPACE = 32,
+    SEEK_DELETE_BOOKMARK = 33
 };
 
 int seek_start(void);
