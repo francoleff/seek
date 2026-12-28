@@ -1,10 +1,13 @@
 # Build Seek.exe for x86_64-pc-windows-msvc.
 # Requires Blood 0.0.25, the Windows SDK, and network access for the first run.
+param(
+    [switch]$VendorOnly
+)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
-if (-not (Get-Command blood -ErrorAction SilentlyContinue)) {
+if (-not $VendorOnly -and -not (Get-Command blood -ErrorAction SilentlyContinue)) {
     Write-Error "Blood is not on PATH. Install 0.0.25 from https://github.com/anomalyco/blood and reopen the shell."
 }
 
@@ -41,6 +44,11 @@ if (-not (Test-Path $header) -or -not (Test-Path $loader)) {
     if (Test-Path $WebViewDir) { Remove-Item -Recurse -Force $WebViewDir }
     New-Item -ItemType Directory -Force -Path $WebViewDir | Out-Null
     Copy-Item (Join-Path $stage "build") (Join-Path $WebViewDir "build") -Recurse
+}
+
+if ($VendorOnly) {
+    Write-Host "Windows vendor dependencies are ready in app\vendor."
+    return
 }
 
 function Get-WebView2Runtime {

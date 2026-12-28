@@ -142,6 +142,16 @@ jobs:
             throw "Expected Blood $env:BLOOD_VERSION, got: $banner"
           }
 
+      - name: Fetch Windows vendor dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Test-Path -LiteralPath "build.ps1") {
+            pwsh -File .\build.ps1 -VendorOnly
+          } else {
+            Write-Host "build.ps1 is not present; skipping vendor fetch."
+          }
+
       - name: Lock packages
         shell: pwsh
         run: blood pkg lock
