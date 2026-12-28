@@ -254,6 +254,110 @@ pub fn decode_bundle(text: str) -> Option<Bundle> {
     }
 }
 
+/// Which machine the importer paths are for. Tests pass this explicitly so Windows
+/// paths can be checked on any host.
+@derive(Copy, Eq, Show)
+pub enum HostKind { Mac, Windows, Linux }
+
+pub fn host_kind() -> HostKind needs { std.sys.Env } {
+    if std.sys.host_is_windows() { .Windows }
+    else if std.os.macos() { .Mac }
+    else { .Linux }
+}
+
+priv fn win_join(a: str, b: str, c: str) -> str {
+    std.path.join_in(.Windows, std.path.join_in(.Windows, a, b), c)
+}
+
+priv fn win_join4(a: str, b: str, c: str, d: str) -> str {
+    std.path.join_in(.Windows, win_join(a, b, c), d)
+}
+
+priv fn posix_join(a: str, b: str) -> str { std.path.join(a, b) }
+
+priv fn local_or_home(windows: bool, home: str, local_app_data: str) -> str {
+    if !local_app_data.is_empty() { return local_app_data.clone() }
+    if windows { win_join(home, "AppData", "Local") } else { home.clone() }
+}
+
+priv fn roaming_or_home(windows: bool, home: str, roaming_app_data: str) -> str {
+    if !roaming_app_data.is_empty() { return roaming_app_data.clone() }
+    if windows { win_join(home, "AppData", "Roaming") } else { home.clone() }
+}
+
+/// Chromium-family user-data directory.
+/// Windows Chrome: `%LOCALAPPDATA%\Google\Chrome\User Data`
+/// Windows Edge: `%LOCALAPPDATA%\Microsoft\Edge\User Data`
+/// macOS Chrome: `~/Library/Application Support/Google/Chrome`
+pub fn chromium_user_data(browser: str, host: HostKind, home: str, local_app_data: str) -> str {
+    let name = std.text.ascii_lower_str(browser)
+    let windows = host is .Windows
+    let base = local_or_home(windows, home, local_app_data)
+    if windows {
+        if name == "edge" { win_join4(base, "Microsoft", "Edge", "User Data") }
+        else if name == "brave" { win_join4(base, "BraveSoftware", "Brave-Browser", "User Data") }
+        else { win_join4(base, "Google", "Chrome", "User Data") }
+    } else if host is .Mac {
+        let root = posix_join(posix_join(home, "Library"), "Application Support")
+        if name == "edge" { posix_join(root, "Microsoft Edge") }
+        else if name == "brave" { posix_join(posix_join(root, "BraveSoftware"), "Brave-Browser") }
+        else { posix_join(root, "Google/Chrome") }
+    } else {
+        let root = posix_join(home, ".config")
+        if name == "edge" { posix_join(root, "microsoft-edge") }
+        else if name == "brave" { posix_join(root, "BraveSoftware/Brave-Browser") }
+        else { posix_join(root, "google-chrome") }
+    }
+}
+
+/// `Bookmarks` or `History` inside the default Chromium profile, with the host's separators.
+pub fn chromium_profile_file(browser: str, host: HostKind, home: str, local_app_data: str, file: str) -> str {
+    let root = chromium_user_data(browser, host, home, local_app_data)
+    if host is .Windows {
+        win_join(root, "Default", file)
+    } else {
+        posix_join(posix_join(root, "Default"), file)
+    }
+}
+
+/// Firefox profile directory.
+/// Windows: `%APPDATA%\Mozilla\Firefox\Profiles`
+/// macOS: `~/Library/Application Support/Firefox/Profiles`
+pub fn firefox_profiles_dir(host: HostKind, home: str, roaming_app_data: str) -> str {
+    let windows = host is .Windows
+    if windows {
+        let base = roaming_or_home(true, home, roaming_app_data)
+        win_join4(base, "Mozilla", "Firefox", "Profiles")
+    } else if host is .Mac {
+        let root = posix_join(posix_join(home, "Library"), "Application Support")
+        posix_join(posix_join(root, "Firefox"), "Profiles")
+    } else {
+        posix_join(posix_join(home, ".mozilla"), "firefox")
+    }
+}
+
+/// Live paths for the current machine. `SEEK` data itself is `%APPDATA%\Seek` on Windows.
+pub fn host_chromium_bookmarks(browser: str) -> str needs { std.sys.Env } {
+    let host = host_kind()
+    let home = std.sys.home_dir() ?? ""
+    let local = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    chromium_profile_file(browser, host, home, local, "Bookmarks")
+}
+
+pub fn host_chromium_history(browser: str) -> str needs { std.sys.Env } {
+    let host = host_kind()
+    let home = std.sys.home_dir() ?? ""
+    let local = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    chromium_profile_file(browser, host, home, local, "History")
+}
+
+pub fn host_firefox_profiles() -> str needs { std.sys.Env } {
+    let host = host_kind()
+    let home = std.sys.home_dir() ?? ""
+    let roaming = std.sys.Env.var("APPDATA") ?? ""
+    firefox_profiles_dir(host, home, roaming)
+}
+
 pub fn export_html(bundle: Bundle) -> str {
     let out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<TITLE>Spaces</TITLE>\n<H1>Spaces</H1>\n<DL><p>\n"
     for p in bundle.profiles {
