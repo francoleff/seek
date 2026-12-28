@@ -1,4 +1,6 @@
-/// Files under Application Support/Seek.
+/// Files under the Seek data directory.
+/// macOS: `~/Library/Application Support/Seek`.
+/// Windows: `%APPDATA%\Seek` (`seek_home` already returns that folder).
 namespace app
 
 pub struct Disk {
@@ -14,14 +16,26 @@ pub fn support_dir() -> str needs { Native, std.sys.Env } {
     match std.sys.Env.var("SEEK_HOME") {
         .Some(p) => p
         .None => {
-            let home = text_of(Native.home())
-            if home.is_empty() {
-                match std.sys.Env.var("HOME") {
-                    .Some(h) => std.path.join(std.path.join(h, "Library/Application Support"), "Seek")
-                    .None => "/tmp/Seek"
+            if std.sys.host_is_windows() {
+                let home = text_of(Native.home())
+                if !home.is_empty() {
+                    home
+                } else {
+                    match std.sys.Env.var("APPDATA") {
+                        .Some(a) => std.path.join_in(.Windows, a, "Seek")
+                        .None => "C:\\Users\\Default\\AppData\\Roaming\\Seek"
+                    }
                 }
             } else {
-                std.path.join(std.path.join(home, "Library/Application Support"), "Seek")
+                let home = text_of(Native.home())
+                if home.is_empty() {
+                    match std.sys.Env.var("HOME") {
+                        .Some(h) => std.path.join(std.path.join(h, "Library/Application Support"), "Seek")
+                        .None => "/tmp/Seek"
+                    }
+                } else {
+                    std.path.join(std.path.join(home, "Library/Application Support"), "Seek")
+                }
             }
         }
     }

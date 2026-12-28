@@ -1,5 +1,6 @@
 Package {
     name: "app"
+    version: "1.0.1"
     entry: "app.main"
     deps: [
         Dep { name: "core" }
@@ -27,5 +28,41 @@ Package {
             include_dirs: ["."]
             libs: ["sqlite3"]
         }
+        windows: Link {
+            c_sources: [
+                "win/seek_win.c",
+                "win/json.c",
+                "win/shield.c",
+                "win/webview.c",
+                "win/chrome.c",
+                "win/platform.c",
+                "vendor/sqlite/sqlite3.c",
+            ]
+            include_dirs: ["win", "vendor/sqlite"]
+            c_flags: [
+                "-std=c11",
+                "-DWIN32_LEAN_AND_MEAN",
+                "-DNOMINMAX",
+                "-DUNICODE",
+                "-D_UNICODE",
+                "-DCOBJMACROS",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-DSQLITE_OMIT_LOAD_EXTENSION",
+                "-DSQLITE_THREADSAFE=1",
+                "-DSQLITE_DEFAULT_MEMSTATUS=0",
+            ]
+            libs: [
+                "user32", "gdi32", "shell32", "ole32", "oleaut32", "shlwapi",
+                "advapi32", "version", "uuid", "comctl32", "dwmapi", "uxtheme",
+            ]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+    windows: Windows {
+        icon: "seek.ico"
+        product: "Seek"
+        description: "Seek browser"
+        company: "Seek"
+        copyright: "Copyright (c) Seek contributors. MIT License."
     }
 }

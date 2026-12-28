@@ -110,12 +110,28 @@ pub fn lookup(settings: Settings, combo: Combo) -> Option<str> {
     .None
 }
 
+/// Glyph label for the host. Windows builds show `Ctrl+` for the primary modifier.
 pub fn display(combo: Combo) -> str {
+    if std.os.windows() { display_windows(combo) } else { display_mac(combo) }
+}
+
+pub fn display_mac(combo: Combo) -> str {
     let out = ""
     if combo.control { out.push("⌃") }
     if combo.option { out.push("⌥") }
     if combo.shift { out.push("⇧") }
     if combo.command { out.push("⌘") }
+    out.push(combo.key.clone())
+    out
+}
+
+/// Windows label. `command` is the primary modifier and renders as Ctrl, matching
+/// the Win32 shim (Ctrl plays the role Command plays on macOS).
+pub fn display_windows(combo: Combo) -> str {
+    let out = ""
+    if combo.command || combo.control { out.push("Ctrl+") }
+    if combo.option { out.push("Alt+") }
+    if combo.shift { out.push("Shift+") }
     out.push(combo.key.clone())
     out
 }

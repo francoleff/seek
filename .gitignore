@@ -1,5 +1,6 @@
 /build/
 /target/
+app/vendor/
 *.app
 .DS_Store
 .claude/
