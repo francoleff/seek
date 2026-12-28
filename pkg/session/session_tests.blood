@@ -75,3 +75,54 @@ test "layout toggles between sidebar and top" {
     let .Some(w) = current(s) else { assert false }
     assert w.layout is .Top
 }
+
+test "closing the selected tab selects the neighbour" {
+    let s = fresh(1)
+    let first = 2
+    let second = new_tab(mut s, "https://a.example", 2)
+    let third = new_tab(mut s, "https://b.example", 3)
+    select_tab(mut s, second, 4)
+    close_tab(mut s, second, 5, false)
+    let .Some(w) = current(s) else { assert false }
+    assert w.selected == third
+    select_tab(mut s, first, 6)
+    close_tab(mut s, first, 7, false)
+    let .Some(w2) = current(s) else { assert false }
+    assert w2.selected == third
+}
+
+test "new tabs can open after the current tab" {
+    let s = fresh(1)
+    let second = new_tab(mut s, "https://a.example", 2)
+    select_tab(mut s, 2, 3)
+    let inserted = new_tab_at(mut s, "https://b.example", 4, true)
+    let .Some(w) = current(s) else { assert false }
+    assert w.tabs[0].id == 2
+    assert w.tabs[1].id == inserted
+    assert w.tabs[2].id == second
+}
+
+test "spaces keep separate tabs" {
+    let s = fresh(1)
+    navigate(mut s, 2, "https://home.example", "Home", 2)
+    let work = add_space(mut s, "Work", 1, .None, true)
+    switch_space(mut s, work, 3)
+    let .Some(blank) = current(s) else { assert false }
+    assert blank.tabs.len() == 1
+    assert blank.tabs[0].url == "about:blank"
+    navigate(mut s, blank.selected, "https://work.example", "Work", 4)
+    switch_space(mut s, 1, 5)
+    let .Some(home) = current(s) else { assert false }
+    assert home.tabs[0].url == "https://home.example"
+    switch_space(mut s, work, 6)
+    let .Some(back) = current(s) else { assert false }
+    assert back.tabs[0].url == "https://work.example"
+}
+
+test "decode repairs a missing selected tab" {
+    let s = fresh(1)
+    let raw = encode(s).replace("\"selected\":2", "\"selected\":99")
+    let back = decode(raw, 1)
+    let .Some(w) = current(back) else { assert false }
+    assert w.selected == 2
+}

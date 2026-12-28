@@ -17,6 +17,14 @@ test "history is newest first when searched" {
     assert hits[0].url == "https://b.example"
 }
 
+test "repeat visits to the same URL update the last history row" {
+    let s = empty()
+    record_visit(mut s, "https://example.com", "https://example.com", 1, 1)
+    record_visit(mut s, "https://example.com", "Example", 2, 1)
+    assert s.history.len() == 1
+    assert s.history[0].title == "Example"
+}
+
 test "downloads move from running to finished" {
     let s = empty()
     let id = start_download(mut s, "https://example.com/f.zip", "f.zip", 1)

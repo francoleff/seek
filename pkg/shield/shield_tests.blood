@@ -7,6 +7,13 @@ test "builtin JSON blocks a known tracker as third-party" {
     assert json.contains("css-display-none")
 }
 
+test "strict shield rules also block first-party tracker hits" {
+    let json = rules_json(true)
+    assert json.contains("doubleclick")
+    assert !json.contains("third-party")
+    assert json.contains("css-display-none")
+}
+
 test "paused sites match subdomains" {
     assert paused_matches(["example.com"], "news.example.com")
     assert !paused_matches(["example.com"], "example.org")

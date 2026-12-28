@@ -25,10 +25,15 @@ pub fn go(mut disk: Disk, typed: str, now: u64) {
     match session.current(disk.session) {
         .Some(win) => {
             session.navigate(mut disk.session, win.selected, r.url, "", now)
-            library.record_visit(mut disk.library, r.url, r.url, now, win.profile)
+            library.record_visit(mut disk.library, r.url, "", now, win.profile)
         }
         .None => {}
     }
+}
+
+pub fn open_tab(mut disk: Disk, url: str, now: u64) -> u64 {
+    let target = if url.is_empty() || url == "about:blank" { prefs.new_tab_url(disk.prefs) } else { url.clone() }
+    session.new_tab_at(mut disk.session, target, now, disk.prefs.tab_place is .AfterCurrent)
 }
 
 pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena } {
@@ -48,8 +53,7 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
         }
     }
     else if kind == 5 {
-        let url = if text.is_empty() { "about:blank" } else { text.clone() }
-        let _ = session.new_tab(mut disk.session, url, now)
+        let _ = open_tab(mut disk, text, now)
     }
     else if kind == 6 { Native.back(0) }
     else if kind == 7 { Native.forward(0) }
@@ -75,29 +79,20 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
     }
     else if kind == 11 { shortcut(mut disk, text, flag, now) }
     else if kind == 12 { session.split_selected(mut disk.session) }
-    else if kind == 13 { session.open_peek(mut disk.session, text) }
+    else if kind == 13 {
+        if disk.prefs.peek && (!disk.prefs.peek_shift || flag == 1) {
+            session.open_peek(mut disk.session, text)
+        } else {
+            let _ = open_tab(mut disk, text, now)
+        }
+    }
     else if kind == 14 {
         match session.current(disk.session) {
             .Some(win) => {
                 match session.selected_tab(win) {
                     .Some(tab) => {
-                        if flag == 1 {
-                            let removed = false
-                            let existing_id: u64 = 0
-                            for b in disk.library.bookmarks {
-                                if b.url == tab.url {
-                                    existing_id = b.id
-                                    removed = true
-                                }
-                            }
-                            if removed {
-                                library.remove_bookmark(mut disk.library, existing_id)
-                            } else {
-                                let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now)
-                            }
-                        } else {
-                            let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now)
-                        }
+                        if flag == 1 { toggle_bookmark(mut disk, now) }
+                        else { let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now) }
                     }
                     .None => {}
                 }
@@ -106,17 +101,24 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
         }
     }
     else if kind == 15 {
-        apply_setting(mut disk, text, flag)
+        apply_setting(mut disk, text, flag, title)
     }
     else if kind == 16 {
         match session.current(disk.session) {
             .Some(win) => {
                 let name = if title.is_empty() { "download" } else { title.clone() }
-                let did = library.start_download(mut disk.library, text, name, win.profile)
-                library.finish_download(mut disk.library, did, text, true)
+                let url = if text.is_empty() { name.clone() } else { text.clone() }
+                let _ = library.start_download(mut disk.library, url, name, win.profile)
             }
             .None => {}
         }
+    }
+    else if kind == 34 {
+        let matched: u64 = 0
+        for d in disk.library.downloads {
+            if d.state is .Running && (d.filename == title || d.url == title || d.url == text) { matched = d.id }
+        }
+        if matched != 0 { library.finish_download(mut disk.library, matched, text, flag != 0) }
     }
     else if kind == 17 {
         match session.current(disk.session) {
@@ -148,25 +150,84 @@ pub fn handle(mut disk: Disk, kind: i32, now: u64) needs { Native, std.mem.Arena
     }
 }
 
-pub fn apply_setting(mut disk: Disk, key: str, flag: i32) needs { Native, std.mem.Arena } {
+pub fn apply_setting(mut disk: Disk, key: str, flag: i32, value: str) needs { Native, std.mem.Arena } {
     if key == "appearance" {
         disk.prefs.appearance = if flag == 1 { .Light } else if flag == 2 { .Dark } else { .System }
     } else if key == "engine" {
-        disk.prefs.engine = if flag == 0 { .Duckduckgo }
-            else if flag == 1 { .Google }
-            else if flag == 2 { .Brave }
-            else if flag == 3 { .Kagi }
-            else if flag == 4 { .Startpage }
-            else if flag == 5 { .Ecosia }
-            else if flag == 6 { .Bing }
-            else if flag == 7 { .Qwant }
-            else { .Duckduckgo }
+        disk.prefs.engine = prefs.engine_from_flag(flag)
+    } else if key == "custom_engine" {
+        disk.prefs.custom_engine = value.trim()
+        disk.prefs.engine = .Custom
     } else if key == "shield" {
         disk.prefs.shield = flag != 0
-        Native.set_shield(cstr(shield.builtin_json()) ?? c"[]", if disk.prefs.shield { 1 } else { 0 })
+    } else if key == "shield_level" {
+        disk.prefs.shield_level = if flag == 1 { .Strict } else { .Standard }
+    } else if key == "javascript" {
+        disk.prefs.javascript = flag != 0
+        Native.set_javascript(if disk.prefs.javascript { 1 } else { 0 })
     } else if key == "archive" {
         disk.prefs.archive_on = flag != 0
+    } else if key == "archive_hours" {
+        disk.prefs.archive_hours = if flag > 0 { flag.to_u64() } else { 12 }
+    } else if key == "accent" {
+        disk.prefs.accent = value.clone()
+    } else if key == "density" {
+        disk.prefs.density = if flag == 1 { .Compact } else { .Comfortable }
+    } else if key == "vibrancy" {
+        disk.prefs.vibrancy = flag != 0
+    } else if key == "zoom" {
+        disk.prefs.page_zoom = if flag > 0 { flag.to_u64() } else { 100 }
+        Native.set_zoom(disk.prefs.page_zoom.to_i64())
+    } else if key == "font_size" {
+        disk.prefs.font_size = if flag > 0 { flag.to_u64() } else { 16 }
+    } else if key == "homepage" {
+        disk.prefs.homepage = value.trim()
+    } else if key == "new_tab" {
+        disk.prefs.new_tab = if flag == 1 { .Homepage } else if flag == 2 { .Blank } else { .Page }
+    } else if key == "restore" {
+        disk.prefs.restore_session = flag != 0
+    } else if key == "tab_place" {
+        disk.prefs.tab_place = if flag == 1 { .AfterCurrent } else { .End }
+    } else if key == "sidebar_side" {
+        disk.prefs.sidebar_side = if flag == 1 { .Right } else { .Left }
+    } else if key == "bookmarks_bar" {
+        disk.prefs.show_bookmarks_bar = flag != 0
+    } else if key == "status_bar" {
+        disk.prefs.show_status_bar = flag != 0
+    } else if key == "peek" {
+        disk.prefs.peek = flag != 0
+    } else if key == "site_shield" {
+        match session.current(disk.session) {
+            .Some(win) => {
+                match session.selected_tab(win) {
+                    .Some(tab) => {
+                        let host = core.site_host(tab.url)
+                        if !host.is_empty() { site.pause_shield(mut disk.site, host, flag != 0) }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    } else if key == "developer_local" {
+        disk.prefs.developer_local = flag != 0
+        disk.site.developer_local = disk.prefs.developer_local
     }
+    disk.prefs = prefs.normalize(disk.prefs.clone())
+    if key == "shield" || key == "shield_level" || key == "site_shield" { sync_shield(disk.clone()) }
+}
+
+pub fn sync_shield(disk: Disk) needs { Native, std.mem.Arena } {
+    let paused = match session.current(disk.session) {
+        .Some(win) => match session.selected_tab(win) {
+            .Some(tab) => site.shield_paused(disk.site, tab.url)
+            .None => false
+        }
+        .None => false
+    }
+    let on = disk.prefs.shield && !paused
+    let strict = disk.prefs.shield_level is .Strict
+    Native.set_shield(cstr(shield.rules_json(strict)) ?? c"[]", if on { 1 } else { 0 })
 }
 
 priv fn shortcut(mut disk: Disk, key: str, flag: i32, now: u64) needs { Native, std.mem.Arena } {
@@ -186,7 +247,7 @@ priv fn shortcut(mut disk: Disk, key: str, flag: i32, now: u64) needs { Native, 
 }
 
 priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Arena } {
-    if cmd == "new_tab" { let _ = session.new_tab(mut disk.session, "about:blank", now) }
+    if cmd == "new_tab" { let _ = open_tab(mut disk, "", now) }
     else if cmd == "close_tab" {
         match session.current(disk.session) {
             .Some(win) => session.close_tab(mut disk.session, win.selected, now, false)
@@ -200,17 +261,7 @@ priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Aren
     else if cmd == "toggle_layout" { session.toggle_layout(mut disk.session) }
     else if cmd == "fold_sidebar" { session.toggle_sidebar(mut disk.session) }
     else if cmd == "split" { session.split_selected(mut disk.session) }
-    else if cmd == "bookmark" {
-        match session.current(disk.session) {
-            .Some(win) => {
-                match session.selected_tab(win) {
-                    .Some(tab) => { let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now) }
-                    .None => {}
-                }
-            }
-            .None => {}
-        }
-    }
+    else if cmd == "bookmark" { toggle_bookmark(mut disk, now) }
     else if cmd == "history" { }
     else if cmd == "address" { }
     else if cmd == "find" { }
@@ -222,12 +273,31 @@ priv fn run_cmd(mut disk: Disk, cmd: str, now: u64) needs { Native, std.mem.Aren
         match session.current(disk.session) {
             .Some(win) => {
                 match session.selected_tab(win) {
-                    .Some(tab) => { let _ = session.new_tab(mut disk.session, tab.url, now) }
+                    .Some(tab) => { let _ = open_tab(mut disk, tab.url, now) }
                     .None => {}
                 }
             }
             .None => {}
         }
+    }
+}
+
+pub fn toggle_bookmark(mut disk: Disk, now: u64) {
+    match session.current(disk.session) {
+        .Some(win) => {
+            match session.selected_tab(win) {
+                .Some(tab) => {
+                    let existing: u64 = 0
+                    for b in disk.library.bookmarks {
+                        if b.url == tab.url { existing = b.id }
+                    }
+                    if existing != 0 { library.remove_bookmark(mut disk.library, existing) }
+                    else { let _ = library.add_bookmark(mut disk.library, tab.title, tab.url, "", now) }
+                }
+                .None => {}
+            }
+        }
+        .None => {}
     }
 }
 
@@ -243,16 +313,35 @@ pub fn paint(disk: Disk) needs { Native, std.mem.Arena } {
     Native.render(cstr(json) ?? c"{}")
     match session.current(disk.session) {
         .Some(win) => {
-            match session.selected_tab(win) {
-                .Some(tab) => {
-                    let css = site.inject_css(disk.site, tab.url, disk.prefs.site_css, disk.prefs.hide_elements)
-                    Native.apply_css(0, cstr(css) ?? c"")
+            match win.split.clone() {
+                .Some(sp) => {
+                    let i: i32 = 0
+                    for id in sp.tabs {
+                        let css = pane_css(disk, win, id)
+                        Native.apply_css(i, cstr(css) ?? c"")
+                        i += 1
+                    }
                 }
-                .None => {}
+                .None => {
+                    match session.selected_tab(win) {
+                        .Some(tab) => {
+                            let css = site.inject_css(disk.site, tab.url, disk.prefs.site_css, disk.prefs.hide_elements)
+                            Native.apply_css(0, cstr(css) ?? c"")
+                        }
+                        .None => {}
+                    }
+                }
             }
         }
         .None => {}
     }
+}
+
+priv fn pane_css(disk: Disk, win: session.Window, id: u64) -> str {
+    for t in win.tabs {
+        if t.id == id { return site.inject_css(disk.site, t.url, disk.prefs.site_css, disk.prefs.hide_elements) }
+    }
+    ""
 }
 
 pub fn main() -> u8 {
@@ -260,18 +349,24 @@ pub fn main() -> u8 {
         let now = now_ms()
         let disk = load_disk(now)
         if disk.session.windows.is_empty() { disk.session = session.fresh(now) }
-        Native.set_shield(cstr(shield.builtin_json()) ?? c"[]", if disk.prefs.shield { 1 } else { 0 })
         if Native.start() != 0 { return 1 }
+        sync_shield(disk)
+        Native.set_zoom(disk.prefs.page_zoom.to_i64())
+        Native.set_javascript(if disk.prefs.javascript { 1 } else { 0 })
         paint(disk)
         loop {
             let kind = Native.poll()
             if kind == 1 { break }
+            let before = session.encode(disk.session)
             if kind != 0 {
                 handle(mut disk, kind, now_ms())
+            }
+            if disk.prefs.archive_on { session.auto_archive(mut disk.session, now_ms(), disk.prefs.archive_hours) }
+            if kind != 0 || session.encode(disk.session) != before {
+                if kind == 17 || kind == 15 { sync_shield(disk) }
                 paint(disk)
                 save_disk(disk)
             }
-            if disk.prefs.archive_on { session.auto_archive(mut disk.session, now_ms(), disk.prefs.archive_hours) }
         }
         save_disk(disk)
         0

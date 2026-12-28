@@ -67,6 +67,9 @@ test "snapshot includes bookmarks, history, engine, and bookmarked flag" {
     assert json.contains("\"bookmarked\":true")
     assert json.contains("\"engine\":\"duckduckgo\"")
     assert json.contains("\"archive_on\":true")
+    assert json.contains("\"zoom\":100")
+    assert json.contains("\"sidebar_side\":\"left\"")
+    assert json.contains("\"javascript\":true")
     assert json.contains("\"bookmarks\":[")
     assert json.contains("\"history\":[")
     assert json.contains("https://example.com")
@@ -82,11 +85,53 @@ test "apply_setting updates appearance, engine, and archive flags" {
             site: site.empty(),
             vault: vault.empty(),
         }
-        apply_setting(mut disk, "appearance", 2)
+        apply_setting(mut disk, "appearance", 2, "")
         assert disk.prefs.appearance is .Dark
-        apply_setting(mut disk, "engine", 1)
+        apply_setting(mut disk, "engine", 1, "")
         assert disk.prefs.engine is .Google
-        apply_setting(mut disk, "archive", 0)
+        apply_setting(mut disk, "archive", 0, "")
         assert !disk.prefs.archive_on
+        apply_setting(mut disk, "zoom", 125, "")
+        assert disk.prefs.page_zoom == 125
+        apply_setting(mut disk, "sidebar_side", 1, "")
+        assert disk.prefs.sidebar_side is .Right
+        apply_setting(mut disk, "homepage", 0, "https://example.com")
+        assert disk.prefs.homepage == "https://example.com"
+        apply_setting(mut disk, "shield_level", 1, "")
+        assert disk.prefs.shield_level is .Strict
     }
+}
+
+test "bookmark shortcut toggles the current page" {
+    let disk = Disk {
+        root: "/tmp/seek-test",
+        session: session.fresh(1),
+        library: library.empty(),
+        prefs: prefs.defaults(),
+        site: site.empty(),
+        vault: vault.empty(),
+    }
+    go(mut disk, "https://example.com", 2)
+    toggle_bookmark(mut disk, 3)
+    assert disk.library.bookmarks.len() == 1
+    toggle_bookmark(mut disk, 4)
+    assert disk.library.bookmarks.len() == 0
+}
+
+test "new tabs follow homepage and open-after preferences" {
+    let disk = Disk {
+        root: "/tmp/seek-test",
+        session: session.fresh(1),
+        library: library.empty(),
+        prefs: prefs.Settings { homepage: "https://start.example", new_tab: .Homepage, tab_place: .AfterCurrent, ..prefs.defaults() },
+        site: site.empty(),
+        vault: vault.empty(),
+    }
+    let second = open_tab(mut disk, "https://a.example", 2)
+    session.select_tab(mut disk.session, 2, 3)
+    let inserted = open_tab(mut disk, "", 4)
+    let .Some(w) = session.current(disk.session) else { assert false }
+    assert w.tabs[1].id == inserted
+    assert w.tabs[1].url == "https://start.example"
+    assert w.tabs[2].id == second
 }

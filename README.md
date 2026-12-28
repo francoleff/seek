@@ -32,7 +32,8 @@ Seek is a Blood rewrite of [Search Browser](https://github.com/driceroland/Searc
 - **Split View (up to 4 panes)** — Tile tabs side-by-side or in a grid with crisp hairline dividers (`⌥⌘N`) and easy unsplit (`View › Unsplit`).
 - **Shift-Click Peek Overlay** — Preview links in a floating overlay with **Open in Tab** and **Close** controls (`Esc`).
 - **Pinned Tabs & Context Menus** — Pin frequently used sites as compact tiles; right-click any tab or pin to pin/unpin, duplicate, copy address, or close.
-- **Unified Frosted Popovers** — Scrollable popovers for **Downloads** (click to reveal in Finder), **Bookmarks** (open or delete), **History**, and **Settings** (appearance, search engine, shield, auto-archive, layout).
+- **Unified Frosted Popovers** — Scrollable popovers for **Downloads** (click to reveal in Finder), **Bookmarks** (open or delete), **History**, and **Settings**.
+- **Customization** — Theme, accent, density, translucency, page zoom, new-tab type, homepage, search engine (including a custom URL template), session restore, tab open position, sidebar side, bookmarks bar, status bar, and shield strictness. Preferences persist in `prefs.json` and apply live.
 - **Ad & Tracker Shield** — Built-in `WKContentRuleList` content blocking, toggleable live from Settings.
 - **Find in Page & Developer Mode** — Floating find bar (`⌘F`) plus a toggleable Developer Mode bar with inspector access and reload-from-origin (`⇧⌘R`).
 - **Per-Site CSS & Auto-Archive** — Inject custom stylesheets or hide rules per site (`site.json`), and automatically archive inactive tabs after 12 hours.
@@ -96,7 +97,7 @@ SEEK_SMOKE=1 ./build/Seek.app/Contents/MacOS/Seek
 
 | Shortcut | Action |
 |---|---|
-| `⌘L` | Focus address / search bar |
+| `⌘L` / `⌘K` | Focus address / search bar |
 | `⌘T` / `⌘W` | New tab / Close tab |
 | `⇧⌘T` | Reopen closed tab |
 | `⌘R` / `⇧⌘R` | Reload / Reload from origin |
