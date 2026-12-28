@@ -868,7 +868,9 @@ static NSString *uuid_from(NSString *ident) {
         p.web.UIDelegate = p;
         p.web.allowsBackForwardNavigationGestures = YES;
         p.web.wantsLayer = YES;
-        if (@available(macOS 13.3, *)) p.web.inspectable = YES;
+        if (@available(macOS 13.3, *)) {
+            if (getenv("SEEK_DEBUG")) p.web.inspectable = YES;
+        }
         if (p.index == 0) {
             [p.web addObserver:self forKeyPath:@"canGoBack" options:NSKeyValueObservingOptionNew context:kSeekKVO];
             [p.web addObserver:self forKeyPath:@"canGoForward" options:NSKeyValueObservingOptionNew context:kSeekKVO];
@@ -1296,13 +1298,17 @@ static NSString *uuid_from(NSString *ident) {
 }
 
 - (void)build {
+    NSURLCache *smallCache = [[NSURLCache alloc] initWithMemoryCapacity:(4 * 1024 * 1024)
+                                                           diskCapacity:(32 * 1024 * 1024)
+                                                               diskPath:nil];
+    [NSURLCache setSharedURLCache:smallCache];
     NSRect vis = NSScreen.mainScreen.visibleFrame;
     CGFloat ww = MIN(1180, MAX(860, vis.size.width - 48));
     CGFloat wh = MIN(760, MAX(560, vis.size.height - 36));
     NSRect frame = NSMakeRect(vis.origin.x + 24, vis.origin.y + 18, ww, wh);
     self.window = [[NSWindow alloc] initWithContentRect:frame
         styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView)
-        backing:NSBackingStoreBuffered defer:NO];
+        backing:NSBackingStoreBuffered defer:YES];
     self.window.title = @"Seek";
     self.window.titleVisibility = NSWindowTitleHidden;
     self.window.titlebarAppearsTransparent = YES;
