@@ -775,7 +775,26 @@ static void draw_favicon(NSImage *img, NSRect mark) {
         decisionHandler(WKNavigationActionPolicyCancel);
         return;
     }
+    if (@available(macOS 11.3, *)) {
+        if (action.shouldPerformDownload) {
+            decisionHandler(WKNavigationActionPolicyDownload);
+            return;
+        }
+    }
     decisionHandler(WKNavigationActionPolicyAllow);
+}
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
+    BOOL attachment = NO;
+    if ([response.response isKindOfClass:[NSHTTPURLResponse class]]) {
+        NSString *cd = [((NSHTTPURLResponse *)response.response) valueForHTTPHeaderField:@"Content-Disposition"] ?: @"";
+        NSString *trimmed = [[cd lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if ([trimmed hasPrefix:@"attachment"]) attachment = YES;
+    }
+    if (attachment || (response.isForMainFrame && !response.canShowMIMEType)) {
+        decisionHandler(WKNavigationResponsePolicyDownload);
+        return;
+    }
+    decisionHandler(WKNavigationResponsePolicyAllow);
 }
 - (WKWebView *)webView:(WKWebView *)webView createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)windowFeatures {
     NSString *url = action.request.URL.absoluteString ?: @"";
@@ -789,10 +808,31 @@ static void draw_favicon(NSImage *img, NSRect mark) {
 - (void)webView:(WKWebView *)webView navigationAction:(WKNavigationAction *)navigationAction didBecomeDownload:(WKDownload *)download {
     download.delegate = self;
 }
+- (void)webView:(WKWebView *)webView navigationResponse:(WKNavigationResponse *)navigationResponse didBecomeDownload:(WKDownload *)download {
+    download.delegate = self;
+}
 - (void)download:(WKDownload *)download decideDestinationUsingResponse:(NSURLResponse *)response suggestedFilename:(NSString *)suggestedFilename completionHandler:(void (^)(NSURL *))completionHandler {
-    NSURL *dir = [[NSFileManager defaultManager] URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
-    NSURL *dest = [dir URLByAppendingPathComponent:suggestedFilename ?: @"download"];
-    set_event(SEEK_DOWNLOAD, 0, 0, dest.path, suggestedFilename);
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *dir = [fm URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+    NSString *safeName = suggestedFilename.lastPathComponent ?: @"";
+    if (safeName.length == 0 || [safeName isEqualToString:@"."] || [safeName isEqualToString:@".."]) safeName = @"download";
+    NSURL *dest = [dir URLByAppendingPathComponent:safeName];
+    if ([fm fileExistsAtPath:dest.path]) {
+        NSString *base = safeName.stringByDeletingPathExtension;
+        NSString *ext = safeName.pathExtension;
+        for (NSInteger i = 1; i < 1000; i++) {
+            NSString *candidate = ext.length
+                ? [NSString stringWithFormat:@"%@ (%ld).%@", base, (long)i, ext]
+                : [NSString stringWithFormat:@"%@ (%ld)", base, (long)i];
+            NSURL *tryURL = [dir URLByAppendingPathComponent:candidate];
+            if (![fm fileExistsAtPath:tryURL.path]) {
+                dest = tryURL;
+                safeName = candidate;
+                break;
+            }
+        }
+    }
+    set_event(SEEK_DOWNLOAD, 0, 0, dest.path, safeName);
     completionHandler(dest);
 }
 @end

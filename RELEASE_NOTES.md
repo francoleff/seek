@@ -1,14 +1,15 @@
-# Seek 1.0.0
+# Seek 1.0.1
 
-Seek 1.0.0 is the first open-source release of Seek, a native macOS browser written in Blood with a `WKWebView` AppKit shim.
+Seek 1.0.1 is a Universal open-source release for Apple Silicon and Intel Macs running macOS 15 or later.
 
 ## Changes
 
-- Set app version to `1.0.0` (build `2`).
-- Capped the shared URL cache to 4 MB in memory and 32 MB on disk.
-- Deferred window backing store allocation until draw time.
-- Disabled Web Inspector attachment unless `SEEK_DEBUG` is set.
-- Tightened App Transport Security to `NSAllowsArbitraryLoadsInWebContent`.
+- Built a Universal macOS binary (`arm64` + `x86_64`) for Apple Silicon and Intel Macs.
+- Fixed file downloads for `<a download>` links, `Content-Disposition: attachment`, and non-displayable responses.
+- Sanitized download filenames and appended a number when a file with the same name already exists.
+- Aligned `LSMinimumSystemVersion` in `Info.plist` to `15.0` to match the compiled binary.
+- Updated `build.sh` to produce Universal builds with `lipo`.
+- Documented platform support honestly in `README.md`.
 
 ## First Launch (Unsigned App)
 
@@ -23,7 +24,8 @@ Bypass the warning in one of two ways:
 xattr -cr /Applications/Seek.app
 ```
 
-## Requirements
+## Platform Support
 
-- Apple Silicon Mac (`arm64`)
-- macOS 14.0 or later
+- **macOS 15+ (Apple Silicon and Intel):** Supported (Universal binary).
+- **Linux:** Not supported yet (no GUI shim yet).
+- **Windows:** Not supported yet (no GUI shim yet).

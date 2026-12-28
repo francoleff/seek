@@ -7,7 +7,7 @@
 No bundled Chromium. Small footprint. Native macOS chrome.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: macOS 15+](https://img.shields.io/badge/macOS-15%2B%20(Apple%20Silicon)-black?logo=apple)](https://github.com/francoleff/seek)
+[![Platform: macOS 15+](https://img.shields.io/badge/macOS-15%2B%20(Universal)-black?logo=apple)](https://github.com/francoleff/seek)
 [![Language: Blood](https://img.shields.io/badge/Built%20with-Blood%200.0.25-crimson)](https://github.com/anomalyco/blood)
 [![Tests](https://img.shields.io/badge/Tests-56%20passing-brightgreen)](#testing)
 
@@ -42,10 +42,16 @@ Seek is a Blood rewrite of [Search Browser](https://github.com/driceroland/Searc
 
 ### Requirements
 
-- Apple Silicon Mac
+- Mac (Apple Silicon or Intel)
 - macOS 15 or later
 - Xcode Command Line Tools / Xcode with the macOS SDK
 - [Blood](https://github.com/anomalyco/blood) `0.0.25`
+
+### Platform Support
+
+- **macOS 15+ (Apple Silicon and Intel):** Full native Universal app.
+- **Linux:** Not yet supported (only a non-GUI compile stub exists in `app/seek_stub.c`).
+- **Windows:** Not yet supported (no native WebView2/Win32 shim exists yet).
 
 ### Install Blood
 

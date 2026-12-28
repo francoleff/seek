@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Seek.app for Apple Silicon macOS.
+# Build a Universal Seek.app (Apple Silicon + Intel) for macOS.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 cd "$ROOT"
@@ -14,7 +14,10 @@ blood pkg lock
 blood check
 blood test
 mkdir -p "$ROOT/build/Seek.app/Contents/MacOS" "$ROOT/build/Seek.app/Contents/Resources"
-blood build app.main -o "$ROOT/build/Seek.app/Contents/MacOS/Seek"
+blood build app.main --target arm64-apple-darwin -o "$ROOT/build/Seek-arm64"
+blood build app.main --target x86_64-apple-darwin -o "$ROOT/build/Seek-x86_64"
+lipo -create -output "$ROOT/build/Seek.app/Contents/MacOS/Seek" "$ROOT/build/Seek-arm64" "$ROOT/build/Seek-x86_64"
+rm -f "$ROOT/build/Seek-arm64" "$ROOT/build/Seek-x86_64"
 cp "$ROOT/native/Info.plist" "$ROOT/build/Seek.app/Contents/Info.plist"
 if [ ! -f "$ROOT/native/AppIcon.icns" ]; then
     ICONSET="$ROOT/build/AppIcon.iconset"
@@ -24,5 +27,6 @@ if [ ! -f "$ROOT/native/AppIcon.icns" ]; then
 fi
 cp "$ROOT/native/AppIcon.icns" "$ROOT/build/Seek.app/Contents/Resources/AppIcon.icns"
 chmod +x "$ROOT/build/Seek.app/Contents/MacOS/Seek"
+lipo -info "$ROOT/build/Seek.app/Contents/MacOS/Seek"
 echo "Built $ROOT/build/Seek.app"
 echo "Launch with: open \"$ROOT/build/Seek.app\""
