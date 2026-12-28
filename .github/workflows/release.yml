@@ -1,0 +1,325 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (for example v1.0.2). Leave empty to build artifacts only."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  BLOOD_VERSION: "0.0.25"
+  BLOOD_MACOS_SHA256: "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566"
+  BLOOD_WINDOWS_SHA256: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"
+
+jobs:
+  macos:
+    name: macOS artifacts
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=""
+          publish="false"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag="${GITHUB_REF_NAME}"
+            publish="true"
+          elif [[ "${{ github.event.inputs.tag }}" == v* ]]; then
+            tag="${{ github.event.inputs.tag }}"
+            publish="true"
+          fi
+          if [[ -n "$tag" ]]; then
+            version="${tag#v}"
+          else
+            version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' native/Info.plist)"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "publish=${publish}" >> "$GITHUB_OUTPUT"
+          echo "Building Seek ${version} (publish=${publish}, tag=${tag:-none})"
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="blood-${BLOOD_VERSION}-macos-arm64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          curl -fsSL -o "/tmp/${archive}" "${base}/${archive}"
+          curl -fsSL -o /tmp/SHA256SUMS.txt "${base}/SHA256SUMS.txt"
+          echo "${BLOOD_MACOS_SHA256}  /tmp/${archive}" | shasum -a 256 -c -
+          grep "  ${archive}$" /tmp/SHA256SUMS.txt | sed "s|  ${archive}$|  /tmp/${archive}|" | shasum -a 256 -c -
+          curl -fsSL -o /tmp/install.sh "https://raw.githubusercontent.com/anomalyco/blood/v${BLOOD_VERSION}/tools/install/install.sh"
+          sh /tmp/install.sh --version "${BLOOD_VERSION}" --archive "/tmp/${archive}" --checksums /tmp/SHA256SUMS.txt
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build universal Seek.app
+        run: ./build.sh
+
+      - name: Package zip and dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.meta.outputs.version }}"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/Seek.app "dist/Seek-${version}-macos-universal.zip"
+          hdiutil create -volname "Seek" -srcfolder build/Seek.app -ov -format UDZO "dist/Seek-${version}-macos-universal.dmg"
+          (
+            cd dist
+            shasum -a 256 Seek-*-macos-universal.zip Seek-*-macos-universal.dmg | awk '{ print $1 "  " $2 }' > SHA256SUMS-macos.txt
+          )
+          ls -l dist
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seek-macos
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows artifacts
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: meta
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = ""
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF_NAME
+          } elseif ("${{ github.event.inputs.tag }}" -like "v*") {
+            $tag = "${{ github.event.inputs.tag }}"
+          }
+          if ($tag) {
+            $version = $tag.Substring(1)
+          } else {
+            $plist = Get-Content -LiteralPath "native/Info.plist" -Raw
+            if ($plist -notmatch "<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>") {
+              throw "Could not read CFBundleShortVersionString from native/Info.plist"
+            }
+            $version = $Matches[1]
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Building Seek $version"
+
+      - name: Install Blood ${{ env.BLOOD_VERSION }} (windows-x86_64)
+        if: hashFiles('build.ps1') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = "blood-$env:BLOOD_VERSION-windows-x86_64.zip"
+          $base = "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION"
+          $zipPath = Join-Path $env:RUNNER_TEMP $archive
+          $sumsPath = Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"
+          Invoke-WebRequest -Uri "$base/$archive" -OutFile $zipPath
+          Invoke-WebRequest -Uri "$base/SHA256SUMS.txt" -OutFile $sumsPath
+          $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:BLOOD_WINDOWS_SHA256) {
+            throw "SHA-256 mismatch for $archive`: expected $env:BLOOD_WINDOWS_SHA256, got $actual"
+          }
+          $sumLine = Select-String -LiteralPath $sumsPath -Pattern ([regex]::Escape($archive)) | Select-Object -First 1
+          if (-not $sumLine) { throw "SHA256SUMS.txt is missing $archive" }
+          $listed = ($sumLine.Line -split "\s+")[0].ToLowerInvariant()
+          if ($listed -ne $actual) {
+            throw "SHA256SUMS.txt mismatch for $archive`: expected $listed, got $actual"
+          }
+          $dest = Join-Path $env:RUNNER_TEMP "blood"
+          if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $dest -Force
+          $bloodExe = Get-ChildItem -LiteralPath $dest -Filter "blood.exe" -Recurse | Select-Object -First 1
+          if (-not $bloodExe) { throw "Blood archive did not contain blood.exe" }
+          $bloodExe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Set up MSVC and LLVM
+        if: hashFiles('build.ps1') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $llvmBins = @(
+            "C:\Program Files\LLVM\bin",
+            "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin"
+          )
+          foreach ($bin in $llvmBins) {
+            if (Test-Path -LiteralPath $bin) {
+              $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path -LiteralPath $vswhere)) { throw "vswhere.exe was not found" }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ tools were not found" }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          if (-not (Test-Path -LiteralPath $vcvars)) { throw "vcvars64.bat was not found" }
+          cmd /c "`"$vcvars`" && set" | ForEach-Object {
+            if ($_ -match "^(.*?)=(.*)$") {
+              $name = $matches[1]
+              $value = $matches[2]
+              if ($name -in @("PATH", "INCLUDE", "LIB", "LIBPATH", "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir", "VCINSTALLDIR")) {
+                Add-Content -LiteralPath $env:GITHUB_ENV -Value "$name=$value"
+              }
+            }
+          }
+
+      - name: Build Seek.exe
+        if: hashFiles('build.ps1') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          blood --version
+          pwsh -File .\build.ps1
+          $exe = @(
+            "build\Seek.exe",
+            "build\seek.exe",
+            "Seek.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $exe) {
+            $found = Get-ChildItem -Path . -Filter "Seek.exe" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -notmatch "[\\/]\.git[\\/]" } |
+              Select-Object -First 1
+            if ($found) { $exe = $found.FullName }
+          }
+          if (-not $exe) { throw "build.ps1 finished but Seek.exe was not found" }
+          $version = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -LiteralPath $exe -Destination "dist\Seek.exe" -Force
+          Compress-Archive -LiteralPath "dist\Seek.exe" -DestinationPath "dist\Seek-$version-windows-x86_64.zip" -Force
+          $exeHash = (Get-FileHash -LiteralPath "dist\Seek.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -LiteralPath "dist\Seek-$version-windows-x86_64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$exeHash  Seek.exe"
+            "$zipHash  Seek-$version-windows-x86_64.zip"
+          ) | Set-Content -LiteralPath "dist\SHA256SUMS-windows.txt" -Encoding ascii
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Skip Windows build
+        if: hashFiles('build.ps1') == ''
+        shell: pwsh
+        run: Write-Host "build.ps1 is not present; skipping Windows release artifacts."
+
+      - name: Upload Windows artifacts
+        if: hashFiles('build.ps1') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: seek-windows
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    if: needs.macos.outputs.publish == 'true'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: seek-macos
+          path: dist
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: seek-windows
+          path: dist
+
+      - name: Write SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          files=(Seek-*.zip Seek-*.dmg Seek.exe)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No release artifacts were downloaded" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.macos.outputs.tag }}
+          VERSION: ${{ needs.macos.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; uploading assets."
+          else
+            if [[ -f RELEASE_NOTES.md ]]; then
+              gh release create "$TAG" --title "Seek ${VERSION}" --notes-file RELEASE_NOTES.md --verify-tag
+            else
+              gh release create "$TAG" --title "Seek ${VERSION}" --generate-notes --verify-tag
+            fi
+          fi
+          gh release upload "$TAG" dist/* --clobber
+
+  artifacts:
+    name: Upload workflow artifacts
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    if: needs.macos.outputs.publish != 'true'
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: seek-macos
+          path: dist
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: seek-windows
+          path: dist
+
+      - name: Write SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          shopt -s nullglob
+          files=(Seek-*.zip Seek-*.dmg Seek.exe)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: seek-release-${{ needs.macos.outputs.version }}
+          path: dist/*
+          if-no-files-found: error

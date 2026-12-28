@@ -2,3 +2,5 @@
 # until GitHub Linguist recognizes .blood source files.
 app/seek.m linguist-vendored
 app/seek_stub.c linguist-vendored
+app/win/*.c linguist-vendored
+app/win/*.h linguist-vendored

@@ -81,6 +81,7 @@ pub fn as_url(typed: str) -> Option<str> {
     }
     let lower = std.text.ascii_lower_str(text)
     if lower.starts_with("about:") || lower.starts_with("data:") { return .Some(text.clone()) }
+    if is_windows_path(text) { return .Some(file_url(text)) }
     if text.starts_with("/") && !text.starts_with("//") {
         let out = "file://"
         out.push(text)
@@ -88,8 +89,11 @@ pub fn as_url(typed: str) -> Option<str> {
     }
     let head = host_head(text)
     if head.contains("@") { return .None }
-    if head.starts_with("[::1]") {
+    if head.starts_with("[") {
         let out = "http://"
+        if !ipv6_literal(host_without_port(head)) { return .None }
+        let inner = ipv6_inner(head)
+        if !core.is_local_host(inner) { out = "https://" }
         out.push(text)
         return .Some(out)
     }
@@ -99,6 +103,27 @@ pub fn as_url(typed: str) -> Option<str> {
     let out = scheme.clone()
     out.push(text)
     .Some(out)
+}
+
+priv fn is_windows_path(text: str) -> bool {
+    if text.starts_with("\\\\") { return text.len() > 2 }
+    if text.len() < 3 { return false }
+    let a = text.byte(0)
+    let letter = (a >= 'A' && a <= 'Z') || (a >= 'a' && a <= 'z')
+    letter && text.byte(1) == ':' && (text.byte(2) == '\\' || text.byte(2) == '/')
+}
+
+priv fn file_url(text: str) -> str {
+    let slash = text.replace("\\", "/")
+    if text.starts_with("\\\\") {
+        let out = "file:"
+        out.push(slash)
+        out
+    } else {
+        let out = "file:///"
+        out.push(slash)
+        out
+    }
 }
 
 priv fn let_scheme(text: str) -> bool {
@@ -132,11 +157,28 @@ priv fn host_head(text: str) -> str {
 }
 
 priv fn host_without_port(head: str) -> str {
-    if head.starts_with("[") { return head.clone() }
+    if head.starts_with("[") { return ipv6_inner(head) }
     match (try head.find(":")) {
         .Ok(at) => head[0..at].clone()
         .Err(_) => head.clone()
     }
+}
+
+priv fn ipv6_inner(head: str) -> str {
+    match (try head.find("]")) {
+        .Ok(at) => if at > 1 { head[1..at].clone() } else { "" }
+        .Err(_) => ""
+    }
+}
+
+priv fn ipv6_literal(host: str) -> bool {
+    if host.is_empty() || !host.contains(":") { return false }
+    for i in 0..host.len() {
+        let b = host.byte(i)
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') || b == ':' || b == '.'
+        if !ok { return false }
+    }
+    true
 }
 
 pub fn looks_like_host(host: str) -> bool {
@@ -192,7 +234,7 @@ pub fn reachable(url: str) -> str {
     match (try std.url.parse(url)) {
         .Ok(u) => {
             if u.host == "0.0.0.0" && (u.scheme == "http" || u.scheme == "https") {
-                url.replace("0.0.0.0", "localhost")
+                url.replace("://0.0.0.0", "://localhost")
             } else {
                 url.clone()
             }
@@ -205,7 +247,7 @@ pub fn canonical(url: str) -> str {
     match (try std.url.parse(url)) {
         .Ok(u) => {
             if (u.scheme == "http" || u.scheme == "https") && u.host == "youtube.com" && u.port is .None {
-                let rest = if u.path.is_empty() { "/".clone() } else { u.path.clone() }
+                let rest = if u.path.is_empty() { "/" } else { u.path.clone() }
                 let out = "https://www.youtube.com"
                 out.push(rest)
                 if u.query is .Some(q) {

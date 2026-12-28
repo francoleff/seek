@@ -93,6 +93,15 @@ pub struct Window {
     pub sidebar_folded: bool = false
 }
 
+/// Tabs parked while another space is showing. Older saves omit this field.
+@derive(Eq, Show, std.Json)
+pub struct Parked {
+    pub space: u64
+    pub tabs: Vec<Tab> = []
+    pub selected: u64 = 0
+    pub split: Option<Split> = .None
+}
+
 @derive(Eq, Show, std.Json)
 pub struct State {
     pub next_id: u64 = 10
@@ -103,6 +112,7 @@ pub struct State {
     pub archive: Vec<Archived> = []
     pub closed: Vec<Closed> = []
     pub current_window: u64 = 1
+    pub parked: Vec<Parked> = []
 }
 
 pub const FIRST_SPACE: u64 = 1
@@ -168,11 +178,29 @@ pub fn selected_tab(win: Window) -> Option<Tab> {
 }
 
 pub fn new_tab(mut state: State, url: str, now_ms: u64) -> u64 {
+    new_tab_at(mut state, url, now_ms, false)
+}
+
+pub fn new_tab_at(mut state: State, url: str, now_ms: u64, after_current: bool) -> u64 {
     match current(state) {
         .Some(win) => {
             let id = alloc(mut state)
             let tab = Tab { id, url: url.clone(), title: "New Tab", last_visit_ms: now_ms, private: win.private }
-            win.tabs.push(tab)
+            if after_current {
+                let next: Vec<Tab> = []
+                let inserted = false
+                for t in win.tabs {
+                    next.push(t.clone())
+                    if t.id == win.selected {
+                        next.push(tab.clone())
+                        inserted = true
+                    }
+                }
+                if !inserted { next.push(tab) }
+                win.tabs = next
+            } else {
+                win.tabs.push(tab)
+            }
             win.selected = id
             win.split = .None
             put_window(mut state, win)
@@ -187,8 +215,16 @@ pub fn close_tab(mut state: State, tab_id: u64, now_ms: u64, archive: bool) {
         .Some(win) => {
             let kept: Vec<Tab> = []
             let gone: Option<Tab> = .None
+            let closed_at: u64 = 0
+            let seen: u64 = 0
             for t in win.tabs {
-                if t.id == tab_id { gone = .Some(t.clone()) } else { kept.push(t.clone()) }
+                if t.id == tab_id {
+                    gone = .Some(t.clone())
+                    closed_at = seen
+                } else {
+                    kept.push(t.clone())
+                }
+                seen += 1
             }
             let .Some(tab) = gone else { return }
             if archive && !tab.private && !tab.url.is_empty() && tab.url != "about:blank" {
@@ -212,7 +248,8 @@ pub fn close_tab(mut state: State, tab_id: u64, now_ms: u64, archive: bool) {
                 win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms, private: win.private })
                 win.selected = id
             } else if win.selected == tab_id {
-                win.selected = win.tabs[win.tabs.len() - 1].id
+                let idx = if closed_at >= win.tabs.len() { win.tabs.len() - 1 } else { closed_at }
+                win.selected = win.tabs[idx].id
             }
             drop_split_tab(mut win, tab_id)
             put_window(mut state, win)
@@ -242,12 +279,26 @@ pub fn reopen_closed(mut state: State, now_ms: u64) -> u64 {
         .Some(c) => {
             match current(state) {
                 .Some(win) => {
-                    let id = alloc(mut state)
-                    let tab = Tab { id, url: c.tab.url.clone(), title: c.tab.title.clone(), last_visit_ms: now_ms, pinned: c.tab.pinned }
-                    win.tabs.push(tab)
-                    win.selected = id
-                    put_window(mut state, win)
-                    id
+                    if win.space != c.space { switch_space(mut state, c.space, now_ms) }
+                    match current(state) {
+                        .Some(win2) => {
+                            let id = alloc(mut state)
+                            let tab = Tab {
+                                id,
+                                url: c.tab.url.clone(),
+                                title: c.tab.title.clone(),
+                                last_visit_ms: now_ms,
+                                pinned: c.tab.pinned,
+                                group: c.tab.group,
+                                private: c.tab.private,
+                            }
+                            win2.tabs.push(tab)
+                            win2.selected = id
+                            put_window(mut state, win2)
+                            id
+                        }
+                        .None => 0
+                    }
                 }
                 .None => 0
             }
@@ -330,16 +381,67 @@ pub fn add_space(mut state: State, name: str, colour: u64, move gradient: Option
 pub fn switch_space(mut state: State, space_id: u64, now_ms: u64) {
     match current(state) {
         .Some(win) => {
-            win.space = space_id
-            if win.tabs.is_empty() {
-                let id = alloc(mut state)
-                win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms })
-                win.selected = id
+            if win.space == space_id {
+                ensure_tabs(mut state, win, now_ms)
+                return
             }
-            put_window(mut state, win)
+            park_current(mut state, win)
+            win.space = space_id
+            match take_parked(mut state, space_id) {
+                .Some(p) => {
+                    win.tabs = p.tabs
+                    win.selected = p.selected
+                    win.split = p.split
+                    win.peek = .None
+                }
+                .None => {
+                    win.tabs = []
+                    win.selected = 0
+                    win.split = .None
+                    win.peek = .None
+                }
+            }
+            ensure_tabs(mut state, win, now_ms)
         }
         .None => {}
     }
+}
+
+priv fn park_current(mut state: State, win: Window) {
+    let next: Vec<Parked> = []
+    for p in state.parked {
+        if p.space != win.space { next.push(p.clone()) }
+    }
+    next.push(Parked { space: win.space, tabs: win.tabs.clone(), selected: win.selected, split: win.split.clone() })
+    state.parked = next
+}
+
+priv fn take_parked(mut state: State, space_id: u64) -> Option<Parked> {
+    let next: Vec<Parked> = []
+    let found: Option<Parked> = .None
+    for p in state.parked {
+        if p.space == space_id { found = .Some(p.clone()) } else { next.push(p.clone()) }
+    }
+    state.parked = next
+    found
+}
+
+priv fn ensure_tabs(mut state: State, move win: Window, now_ms: u64) {
+    if win.tabs.is_empty() {
+        let id = alloc(mut state)
+        win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms, private: win.private })
+        win.selected = id
+    } else if !tab_present(win, win.selected) {
+        win.selected = win.tabs[0].id
+    }
+    put_window(mut state, win)
+}
+
+priv fn tab_present(win: Window, id: u64) -> bool {
+    for t in win.tabs {
+        if t.id == id { return true }
+    }
+    false
 }
 
 pub fn add_profile(mut state: State, name: str) -> u64 {
@@ -351,20 +453,6 @@ pub fn add_profile(mut state: State, name: str) -> u64 {
 }
 
 pub fn split_selected(mut state: State) {
-    match current(state) {
-        .Some(win) => {
-            match win.split {
-                .Some(sp) => {
-                    if sp.tabs.len() >= SPLIT_MOST { return }
-                    // Need another tab: duplicate selected URL into a new pane.
-                }
-                .None => {}
-            }
-            put_window(mut state, win)
-        }
-        .None => {}
-    }
-    // Create a second pane from the selected tab.
     match current(state) {
         .Some(win) => {
             let .Some(tab) = selected_tab(win.clone()) else { return }
@@ -412,8 +500,9 @@ priv fn drop_split_tab(mut win: Window, tab_id: u64) {
                     }
                     if kept.len() < 2 { win.split = .None }
                     else {
+                        if !kept.contains(sp.focus) { sp.focus = kept[0] }
+                        sp.sizes = even_sizes(kept.len())
                         sp.tabs = kept
-                        sp.sizes = even_sizes(sp.tabs.len())
                         win.split = .Some(sp)
                     }
                 }
@@ -574,9 +663,54 @@ pub fn encode(state: State) -> str { std.json.encode(state) }
 
 pub fn decode(text: str, now_ms: u64) -> State {
     match (try std.json.decode<State>(text)) {
-        .Ok(s) => if s.windows.is_empty() { fresh(now_ms) } else { s }
+        .Ok(s) => if s.windows.is_empty() { fresh(now_ms) } else { repair(s, now_ms) }
         .Err(_) => fresh(now_ms)
     }
+}
+
+priv fn repair(move state: State, now_ms: u64) -> State {
+    let prepared = bump_next_id(state)
+    let windows: Vec<Window> = []
+    for w in prepared.windows {
+        let win = w.clone()
+        if win.tabs.is_empty() {
+            let id = prepared.next_id
+            prepared.next_id += 1
+            win.tabs.push(Tab { id, url: "about:blank", title: "New Tab", last_visit_ms: now_ms, private: win.private })
+            win.selected = id
+        } else if !tab_present(win, win.selected) {
+            win.selected = win.tabs[0].id
+        }
+        windows.push(win)
+    }
+    prepared.windows = windows
+    prepared
+}
+
+priv fn bump_next_id(move state: State) -> State {
+    let max_id = state.next_id
+    for w in state.windows {
+        if w.id >= max_id { max_id = w.id + 1 }
+        for t in w.tabs {
+            if t.id >= max_id { max_id = t.id + 1 }
+        }
+    }
+    for s in state.spaces {
+        if s.id >= max_id { max_id = s.id + 1 }
+    }
+    for p in state.profiles {
+        if p.id >= max_id { max_id = p.id + 1 }
+    }
+    for g in state.groups {
+        if g.id >= max_id { max_id = g.id + 1 }
+    }
+    for p in state.parked {
+        for t in p.tabs {
+            if t.id >= max_id { max_id = t.id + 1 }
+        }
+    }
+    if state.next_id < max_id { state.next_id = max_id }
+    state
 }
 
 pub fn jump_index(mut state: State, n: u64, now_ms: u64) {

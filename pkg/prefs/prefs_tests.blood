@@ -15,5 +15,76 @@ test "settings round-trip through JSON" {
 }
 
 test "shortcut display uses mac modifiers" {
-    assert display(Combo { key: "t", shift: true }) == "⇧⌘t"
+    assert display_mac(Combo { key: "t", shift: true }) == "⇧⌘t"
+    if !std.os.windows() {
+        assert display(Combo { key: "t", shift: true }) == "⇧⌘t"
+    }
+}
+
+test "windows shortcut display uses ctrl" {
+    assert display_windows(Combo { key: "t" }) == "Ctrl+t"
+    assert display_windows(Combo { key: "t", shift: true }) == "Ctrl+Shift+t"
+    assert display_windows(Combo { key: "n", option: true }) == "Ctrl+Alt+n"
+    assert display_windows(Combo { key: ",", command: true }) == "Ctrl+,"
+    if std.os.windows() {
+        assert display(Combo { key: "l" }) == "Ctrl+l"
+    }
+}
+
+test "older settings files keep new customization defaults" {
+    let back = decode("{\"layout\":\"Top\",\"shield\":false,\"archive_hours\":24}")
+    assert back.layout is .Top
+    assert !back.shield
+    assert back.archive_hours == 24
+    assert back.restore_session
+    assert back.javascript
+    assert back.page_zoom == 100
+    assert back.appearance is .System
+    assert back.sidebar_side is .Left
+    assert back.shield_level is .Standard
+    assert !back.shortcuts.is_empty()
+}
+
+test "customization values round-trip and stay in range" {
+    let s = Settings {
+        accent: "TEAL",
+        density: .Compact,
+        vibrancy: false,
+        page_zoom: 400,
+        font_size: 4,
+        homepage: "  https://example.com  ",
+        new_tab: .Homepage,
+        restore_session: false,
+        tab_place: .AfterCurrent,
+        sidebar_side: .Right,
+        show_bookmarks_bar: true,
+        show_status_bar: true,
+        shield_level: .Strict,
+        javascript: false,
+        engine: .Custom,
+        custom_engine: "example.com/search?q=%s",
+        ..defaults()
+    }
+    let back = decode(encode(s))
+    assert back.accent == "teal"
+    assert back.density is .Compact
+    assert !back.vibrancy
+    assert back.page_zoom == 200
+    assert back.font_size == 12
+    assert back.homepage == "https://example.com"
+    assert back.new_tab is .Homepage
+    assert new_tab_url(back) == "https://example.com"
+    assert !back.restore_session
+    assert back.tab_place is .AfterCurrent
+    assert back.sidebar_side is .Right
+    assert back.show_bookmarks_bar
+    assert back.show_status_bar
+    assert back.shield_level is .Strict
+    assert !back.javascript
+    assert engine_from_flag(engine_flag(.Custom)) is .Custom
+}
+
+test "blank new tab stays about blank when homepage is unused" {
+    let s = Settings { homepage: "https://example.com", new_tab: .Page, ..defaults() }
+    assert new_tab_url(s) == "about:blank"
 }

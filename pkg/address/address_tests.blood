@@ -42,3 +42,25 @@ test "custom engines accept searchTerms templates" {
 test "email addresses are not treated as hosts" {
     assert as_url("person@example.com") is .None
 }
+
+test "bracketed IPv6 hosts navigate" {
+    let local = resolve("[::1]:3000", .Google, "")
+    assert local.kind is .Navigate
+    assert local.url == "http://[::1]:3000"
+    let remote = resolve("[2001:db8::1]/", .Google, "")
+    assert remote.kind is .Navigate
+    assert remote.url.starts_with("https://[2001:db8::1]")
+}
+
+test "0.0.0.0 rewrite leaves the path alone" {
+    assert reachable("http://0.0.0.0:8080/0.0.0.0") == "http://localhost:8080/0.0.0.0"
+}
+
+test "windows drive and unc paths become file urls" {
+    let .Some(drive) = as_url("C:\\Users\\me\\page.html") else { assert false }
+    assert drive == "file:///C:/Users/me/page.html"
+    let .Some(unc) = as_url("\\\\server\\share\\a.html") else { assert false }
+    assert unc == "file://server/share/a.html"
+    let .Some(fwd) = as_url("D:/docs/note.txt") else { assert false }
+    assert fwd == "file:///D:/docs/note.txt"
+}

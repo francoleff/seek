@@ -33,6 +33,29 @@ test "netscape space export contains the space name" {
     assert html.contains("https://example.com")
 }
 
+test "windows chrome and edge import paths use localappdata separators" {
+    let chrome = chromium_profile_file("chrome", .Windows, "C:\\Users\\ada", "C:\\Users\\ada\\AppData\\Local", "Bookmarks")
+    assert chrome == "C:\\Users\\ada\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Bookmarks"
+    let edge = chromium_profile_file("Edge", .Windows, "C:\\Users\\ada", "C:\\Users\\ada\\AppData\\Local", "History")
+    assert edge == "C:\\Users\\ada\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\History"
+    let brave = chromium_user_data("brave", .Windows, "C:\\Users\\ada", "")
+    assert brave == "C:\\Users\\ada\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data"
+    let fx = firefox_profiles_dir(.Windows, "C:\\Users\\ada", "C:\\Users\\ada\\AppData\\Roaming")
+    assert fx == "C:\\Users\\ada\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles"
+}
+
+test "macos chromium import paths stay on library application support" {
+    let chrome = chromium_profile_file("chrome", .Mac, "/Users/ada", "", "Bookmarks")
+    assert chrome == "/Users/ada/Library/Application Support/Google/Chrome/Default/Bookmarks"
+    let edge = chromium_user_data("edge", .Mac, "/Users/ada", "")
+    assert edge == "/Users/ada/Library/Application Support/Microsoft Edge"
+}
+
+test "linux chromium import paths use the config directory" {
+    let chrome = chromium_profile_file("chrome", .Linux, "/home/ada", "", "Bookmarks")
+    assert chrome == "/home/ada/.config/google-chrome/Default/Bookmarks"
+}
+
 test "firefox bookmark rows drop non-web URLs" {
     let rows = firefox_bookmarks([
         HistoryRow { url: "https://example.com", title: "Ex", visit_ms: 1 },

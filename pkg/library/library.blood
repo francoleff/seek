@@ -75,6 +75,28 @@ pub fn search_bookmarks(store: Store, query: str) -> Vec<Bookmark> {
 
 pub fn record_visit(mut store: Store, url: str, title: str, now_ms: u64, profile: u64) {
     if url.is_empty() || url == "about:blank" || url.starts_with("seek:") { return }
+    if store.history.len() > 0 {
+        match store.history.get_cloned(store.history.len() - 1) {
+            .Some(last) => {
+                if last.url == url && last.profile == profile {
+                    let next: Vec<HistoryEntry> = []
+                    let i: u64 = 0
+                    for h in store.history {
+                        if i + 1 == store.history.len() {
+                            let kept_title = if title.is_empty() || title == url { h.title.clone() } else { title.clone() }
+                            next.push(HistoryEntry { url: h.url.clone(), title: kept_title, visit_ms: now_ms, profile: h.profile })
+                        } else {
+                            next.push(h.clone())
+                        }
+                        i += 1
+                    }
+                    store.history = next
+                    return
+                }
+            }
+            .None => {}
+        }
+    }
     store.history.push(HistoryEntry { url: url.clone(), title: title.clone(), visit_ms: now_ms, profile })
     if store.history.len() > 10_000 {
         let kept: Vec<HistoryEntry> = []

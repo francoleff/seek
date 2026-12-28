@@ -1,5 +1,5 @@
-/// Password records. Secrets live in the macOS keychain; this package keeps
-/// the metadata and the in-memory view used by tests and the UI list.
+/// Password records. Secrets live in the macOS keychain or Windows Credential
+/// Manager; this package keeps the metadata and the in-memory view used by tests.
 namespace vault
 
 @derive(Eq, Show, std.Json)
